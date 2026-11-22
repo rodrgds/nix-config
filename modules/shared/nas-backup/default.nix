@@ -230,7 +230,7 @@ in
             set -euo pipefail
             result=0
             for dataset in openpost-db openpost-media; do
-              if ! ${pkgs.coreutils}/bin/timeout 2min ssh -T -oBatchMode=yes -oIdentitiesOnly=yes \
+              if ! ${pkgs.coreutils}/bin/timeout 2m ssh -T -oBatchMode=yes -oIdentitiesOnly=yes \
                 -oStrictHostKeyChecking=yes \
                 -oUserKnownHostsFile=/etc/nas-backup/known_hosts \
                 -oGlobalKnownHostsFile=/dev/null -oHostKeyAlias=rgo-nas \
