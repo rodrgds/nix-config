@@ -176,6 +176,7 @@ in
         content = ''
           NODE_ENV=production
           DATABASE_URL=postgres://${postgresUser}:${config.sops.placeholder.montra_postgres_password}@montra-postgres:5432/${postgresDatabase}
+          DATABASE_POOL_SIZE=20
           BETTER_AUTH_SECRET=${config.sops.placeholder.montra_better_auth_secret}
           WEB_ORIGIN=https://${cfg.domain}
           API_ORIGIN=https://${cfg.domain}
@@ -384,14 +385,38 @@ in
     virtualisation.oci-containers.containers = {
       montra-postgres = {
         image = "ghcr.io/rodrgds/montra-postgres:latest";
+        podman.sdnotify = "healthy";
+        cmd = [
+          "postgres"
+          "-c"
+          "shared_buffers=1GB"
+          "-c"
+          "effective_cache_size=3GB"
+          "-c"
+          "work_mem=16MB"
+          "-c"
+          "maintenance_work_mem=256MB"
+          "-c"
+          "random_page_cost=1.1"
+          "-c"
+          "effective_io_concurrency=200"
+          "-c"
+          "jit=off"
+          "-c"
+          "autovacuum_vacuum_scale_factor=0.05"
+          "-c"
+          "autovacuum_analyze_scale_factor=0.02"
+        ];
         environmentFiles = [ config.sops.templates.montra-postgres-env.path ];
         volumes = [ "/var/lib/montra/postgres:/var/lib/postgresql/data" ];
         extraOptions = [
           "--network=podman"
           "--pull=never"
           "--shm-size=1g"
-          "--health-cmd=pg_isready -h 127.0.0.1 -U montra -d montra"
+          "--health-cmd=sh -ec 'attempt=0; until pg_isready -h 127.0.0.1 -U montra -d montra; do attempt=$((attempt + 1)); [ \"$attempt\" -ge 60 ] && exit 1; sleep 1; done'"
           "--health-interval=10s"
+          "--health-timeout=65s"
+          "--health-start-period=60s"
           "--health-retries=18"
         ];
       };
