@@ -320,7 +320,7 @@ def openpost_check(archive, media):
         if tables < 10:
             raise ValueError('too few restored public tables')
         counts = {table: count('SELECT count(*) FROM ' + table)
-                  for table in ('users', 'workspaces', 'posts')}
+                  for table in ('users', 'workspaces', 'publications')}
         records = count('SELECT count(*) FROM media_attachments')
         with restore_tar(media, 'openpost-media') as source:
             files = 0
