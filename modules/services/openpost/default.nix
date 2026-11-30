@@ -215,13 +215,10 @@ let
   // (
     if isCloud then
       {
-        OPENPOST_DATABASE_DRIVER = "postgres";
         OPENPOST_STORAGE_DRIVER = "s3";
       }
     else
       {
-        OPENPOST_DATABASE_DRIVER = "sqlite";
-        OPENPOST_DATABASE_PATH = "/data/db/openpost.db";
         OPENPOST_STORAGE_DRIVER = "local";
         OPENPOST_MEDIA_PATH = "/data/media";
         OPENPOST_MEDIA_URL = "https://${cfg.domain}/media";
@@ -994,8 +991,8 @@ in
             "SELECT count(*) FROM users" -U ${openpostPostgresUser} -d "$restore_database")
           workspace_count=$(${pkgs.podman}/bin/podman exec openpost-postgres psql -Atqc \
             "SELECT count(*) FROM workspaces" -U ${openpostPostgresUser} -d "$restore_database")
-          post_count=$(${pkgs.podman}/bin/podman exec openpost-postgres psql -Atqc \
-            "SELECT count(*) FROM posts" -U ${openpostPostgresUser} -d "$restore_database")
+          publication_count=$(${pkgs.podman}/bin/podman exec openpost-postgres psql -Atqc \
+            "SELECT count(*) FROM publications" -U ${openpostPostgresUser} -d "$restore_database")
           database_media_count=$(${pkgs.podman}/bin/podman exec openpost-postgres psql -Atqc \
             "SELECT count(*) FROM media_attachments" -U ${openpostPostgresUser} -d "$restore_database")
           restored_media_root="$backup_source_root/media-current"
@@ -1027,7 +1024,7 @@ in
             printf '  "public_tables": %s,\n' "$table_count"
             printf '  "users": %s,\n' "$user_count"
             printf '  "workspaces": %s,\n' "$workspace_count"
-            printf '  "posts": %s,\n' "$post_count"
+            printf '  "publications": %s,\n' "$publication_count"
             printf '  "database_media": %s,\n' "$database_media_count"
             printf '  "media_files": %s\n' "$media_file_count"
             printf '}\n'
