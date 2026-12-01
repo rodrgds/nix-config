@@ -22,7 +22,7 @@ The three machines are `rgo-desktop` (NixOS), `rgo-laptop` (macOS), `rgo-vps` (N
 - Write OS-agnostic modules: one module works on NixOS and nix-darwin, with systemd/launchd and nixpkgs/Homebrew handled inside it. `modules/apps/ghostty/default.nix` is the model.
 - Keep changes working on every host they apply to. Linux-only modules still exist in the shared tree, so gate platform-specific options; note why when a module is single-platform.
 - The rebuild wizard (`tools/rebuild-wizard`) is the one interface for every machine. Extend it rather than adding per-machine build scripts.
-- `rgo-nas` runs Synology DSM, outside these Nix host configurations. Its owned backup receiver and Montra Compose definitions do not cover the whole NAS. Apply DSM changes through a reviewed procedure and verify effective DSM ACLs, not Unix modes alone.
+- `rgo-nas` runs Synology DSM, outside these Nix host configurations. Its owned backup receiver and Montra Compose definitions do not cover the whole NAS. Apply DSM changes through a reviewed procedure and verify effective DSM ACLs, not Unix modes alone. Only qBittorrent uses the VPN (gluetun in `media-apps`); host egress is direct. Host systemd units and other live tuning are recorded in `docs/nas-performance-2026-11-22.md`.
 
 ## Secrets
 
