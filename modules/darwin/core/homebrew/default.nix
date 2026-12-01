@@ -13,11 +13,31 @@
 let
   cfg = config.darwin.core.homebrew;
   brewPrefix = if pkgs.stdenv.hostPlatform.isAarch64 then "/opt/homebrew" else "/usr/local";
+  brew = "${brewPrefix}/bin/brew";
+
+  # Homebrew quits and reopens running cask apps during upgrades. For apps a
+  # launchd KeepAlive agent supervises, that reopen starts a second instance,
+  # so upgrade them in place and let launchd restart them instead.
+  upgradeLaunchdCask = cask: label: ''
+    if [ -n "$(${brew} outdated --cask --quiet ${cask})" ]; then
+      ${brew} upgrade --cask --no-quit ${cask} \
+        && /bin/launchctl kickstart -k "gui/$(id -u)/${label}"
+    fi
+  '';
 
 in
 {
   options.darwin.core.homebrew = {
     enable = lib.mkEnableOption "Enable Homebrew";
+
+    launchdCasks = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        stats = "org.nix-community.home.stats";
+      };
+      description = "Casks whose app a launchd agent keeps alive, mapped to that agent's label. The daily upgrade restarts the agent instead of letting Homebrew reopen the app.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -50,7 +70,11 @@ in
       ProgramArguments = [
         "/bin/sh"
         "-c"
-        "${brewPrefix}/bin/brew update --quiet && ${brewPrefix}/bin/brew upgrade"
+        ''
+          ${brew} update --quiet || exit
+          ${lib.concatStrings (lib.mapAttrsToList upgradeLaunchdCask cfg.launchdCasks)}
+          ${brew} upgrade
+        ''
       ];
       StartCalendarInterval = [
         {

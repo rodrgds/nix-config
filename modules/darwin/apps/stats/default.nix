@@ -21,6 +21,8 @@ in
     ];
 
     homebrew.casks = [ "stats" ];
+    # The agent below owns the running instance; see launchdCasks.
+    darwin.core.homebrew.launchdCasks.stats = "org.nix-community.home.stats";
 
     system.defaults.CustomUserPreferences."eu.exelban.Stats" = {
       # Stats clears all preferences on first launch unless a prior version is
