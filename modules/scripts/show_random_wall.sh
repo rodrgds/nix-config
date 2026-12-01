@@ -14,6 +14,12 @@ if ! awww query >/dev/null 2>&1; then
   exit 1
 fi
 
+# Prefer NASA's picture of the day when apod-wallpaper has cached one.
+apod="${XDG_CACHE_HOME:-$HOME/.cache}/apod-wallpaper/current"
+if [[ -s $apod ]] && awww img --transition-type none "$apod"; then
+  exit 0
+fi
+
 wallpaper=""
 IFS= read -r -d '' wallpaper < <(
   find "$HOME/hdd/wallpapers/" -type f ! -name '_*' -print0 | shuf -z -n 1
