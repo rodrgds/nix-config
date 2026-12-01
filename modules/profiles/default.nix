@@ -59,6 +59,7 @@ in
       apps.ngrok.enable = lib.mkDefault true;
       apps.handy.enable = lib.mkDefault true;
       apps.vicinae.enable = lib.mkDefault true;
+      apps.android-device.enable = lib.mkDefault true;
 
       # Brave installs these as standalone apps (PWAs) on every workstation.
       apps.brave.webApps = {
