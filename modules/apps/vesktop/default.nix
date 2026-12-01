@@ -9,6 +9,11 @@
 let
   cfg = config.apps.vesktop;
   inherit (constants) isDarwin isLinux;
+  vesktopSettings = {
+    splashBackground = constants.colors.bg0;
+    splashColor = constants.colors.fg0;
+    splashTheming = true;
+  };
   flexokiTheme = ''
     /**
      * @name Flexoki Dark
@@ -77,15 +82,26 @@ in
         homebrew.casks = [ "vesktop" ];
       })
       {
-        home-manager.users.${username} = _: {
+        home-manager.users.${username} = hm: {
+          # Vesktop rewrites its own settings.json, replacing a Home Manager
+          # link with a regular file and failing the next activation's backup.
+          # Merge the declared keys into the app-owned file instead.
+          home.activation.vesktopSettings = hm.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            settings="${
+              if isDarwin then "$HOME/Library/Application Support" else "$HOME/.config"
+            }/vesktop/settings.json"
+            mkdir -p "$(dirname "$settings")"
+            merged=$(mktemp "$settings.XXXXXX")
+            chmod 644 "$merged"
+            if [ -f "$settings" ]; then cat "$settings"; else echo '{}'; fi \
+              | ${pkgs.jq}/bin/jq --argjson declared ${lib.escapeShellArg (builtins.toJSON vesktopSettings)} \
+                '. + $declared' > "$merged"
+            run mv -f "$merged" "$settings"
+          '';
+
           programs.vesktop = {
             enable = true;
             package = null;
-            settings = {
-              splashBackground = constants.colors.bg0;
-              splashColor = constants.colors.fg0;
-              splashTheming = true;
-            };
             vencord = {
               themes.flexoki = flexokiTheme;
               settings = {
