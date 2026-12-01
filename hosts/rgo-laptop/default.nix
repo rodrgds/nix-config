@@ -22,6 +22,13 @@
   profiles.development.enable = true;
   profiles.agentWorkstation.enable = true;
 
+  # T3 Code runs Claude with these as CLAUDE_CONFIG_DIR: personal and
+  # Augusta subscriptions, each signed in to its own Executor account.
+  apps.claude.profiles = {
+    ".claudeRody" = "https://mcp.executor.sh/mcp";
+    ".claudeAugusta" = "https://mcp.executor.sh/mcp";
+  };
+
   apps.virtualization.enable = false;
   # iOS work uses Xcode and its simulators; Android lives on rgo-desktop.
   apps.android-studio.enable = false;

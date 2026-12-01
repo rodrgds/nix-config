@@ -8,13 +8,23 @@
 }:
 let
   cfg = config.apps.claude;
-  managedConfig = pkgs.writeText "claude-code-config.json" (
-    builtins.toJSON {
-      mcpServers.executor = {
-        type = "http";
-        url = "https://executor.sh/rodrigo-dias/mcp";
-      };
-    }
+  executorConfig =
+    name: url:
+    pkgs.writeText name (
+      builtins.toJSON {
+        mcpServers.executor = {
+          type = "http";
+          inherit url;
+        };
+      }
+    );
+  managedConfig = executorConfig "claude-code-config.json" "https://executor.sh/rodrigo-dias/mcp";
+  # Each CLAUDE_CONFIG_DIR profile, then its managed config.
+  profileArguments = lib.concatStringsSep " " (
+    lib.mapAttrsToList (
+      folder: url:
+      "${lib.escapeShellArg "${constants.homeDir}/${folder}"} ${executorConfig "claude-code-profile-config.json" url}"
+    ) cfg.profiles
   );
   # Attribution lands in commit trailers, PR bodies and session links. Empty
   # strings disable the first two; sessionUrl disables the trailer line.
@@ -40,6 +50,18 @@ in
 {
   options.apps.claude = {
     enable = lib.mkEnableOption "Enable Claude";
+    profiles = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        ".claudeWork" = "https://mcp.executor.sh/mcp";
+      };
+      description = ''
+        CLAUDE_CONFIG_DIR folders under home, each with its Executor MCP
+        address. Each gets Executor, the managed settings and the shared
+        skills; the Executor account is chosen when signing in from it.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -61,7 +83,8 @@ in
               "$HOME" \
               ${lib.escapeShellArg "${constants.homeDir}/.agents/skills"} \
               ${managedConfig} \
-              ${managedSettings}
+              ${managedSettings} \
+              ${profileArguments}
           '';
     };
   };

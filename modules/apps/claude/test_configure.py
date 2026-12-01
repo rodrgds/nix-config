@@ -27,10 +27,11 @@ class ClaudeConfigurationTests(unittest.TestCase):
         self.config = self.home / ".claude.json"
         self.settings = self.home / ".claude/settings.json"
 
-    def configure(self, *, check=True):
+    def configure(self, *profiles, check=True):
         return subprocess.run(
             ["bash", "-euo", "pipefail", str(CONFIGURE), str(self.home),
-             str(self.skills), str(self.managed), str(self.managed_settings)],
+             str(self.skills), str(self.managed), str(self.managed_settings),
+             *map(str, profiles)],
             capture_output=True,
             text=True,
             check=check,
@@ -111,6 +112,37 @@ class ClaudeConfigurationTests(unittest.TestCase):
         self.assertEqual(self.settings.read_text(), "invalid existing settings\n")
         self.assertEqual(list(self.home.glob(".claude.json.*")), [])
         self.assertEqual(list(self.home.glob(".claude/settings.json.*")), [])
+
+    def test_each_profile_gets_its_executor_settings_and_skills(self):
+        # A CLAUDE_CONFIG_DIR profile keeps both files at its top level.
+        (self.skills / "shared").mkdir()
+        (self.skills / "shared/SKILL.md").write_text("Shared skill\n")
+        profile = self.home / ".claudeWork"
+        profile.mkdir()
+        state = {"oauthAccount": {"accountUuid": "work"}, "mcpServers": {}}
+        (profile / ".claude.json").write_text(json.dumps(state))
+        missing = self.home / ".claudeNew"
+        work = {"type": "http", "url": "https://executor.sh/work/mcp"}
+        work_config = self.root / "work.json"
+        work_config.write_text(json.dumps({"mcpServers": {"executor": work}}))
+
+        self.configure(profile, work_config, missing, self.managed)
+
+        for folder, executor in ((profile, work), (missing, EXECUTOR)):
+            config = json.loads((folder / ".claude.json").read_text())
+            self.assertEqual(config["mcpServers"], {"executor": executor})
+            self.assertEqual(
+                json.loads((folder / "settings.json").read_text()),
+                {"attribution": ATTRIBUTION},
+            )
+            self.assertEqual(
+                (folder / "skills/shared/SKILL.md").read_text(), "Shared skill\n"
+            )
+        self.assertEqual(
+            json.loads((profile / ".claude.json").read_text())["oauthAccount"],
+            state["oauthAccount"],
+        )
+        self.assertFalse((profile / ".claude").exists())
 
 
 if __name__ == "__main__":
