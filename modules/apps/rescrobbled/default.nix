@@ -20,9 +20,7 @@ in
       { config, ... }:
       {
         sops.secrets = lib.optionalAttrs isLinux {
-          lastfm_api_key = { };
-          lastfm_secret = { };
-          lastfm_username = { };
+          listenbrainz_token = { };
         };
 
         home.packages = [ pkgs.rescrobbled ];
@@ -48,9 +46,7 @@ in
 
         sops.templates."rescrobbled-config.toml" = lib.mkIf isLinux {
           content = ''
-            lastfm-key = "${config.sops.placeholder.lastfm_api_key}"
-            lastfm-secret = "${config.sops.placeholder.lastfm_secret}"
-            lastfm-user = "${config.sops.placeholder.lastfm_username}"
+            listenbrainz-token = "${config.sops.placeholder.listenbrainz_token}"
             player-whitelist = [ "chromium" ]
             min-play-time = 30
           '';

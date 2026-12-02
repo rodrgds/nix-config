@@ -96,8 +96,6 @@ in
     sops.secrets = lib.genAttrs [
       "website_github_access_token"
       "website_hevy_api_key"
-      "website_lastfm_api_key"
-      "website_lastfm_username"
       "website_trakt_client_id"
       "website_trakt_client_secret"
       "website_tmdb_api_key"
@@ -114,8 +112,7 @@ in
       content = ''
         GITHUB_ACCESS_TOKEN=${config.sops.placeholder.website_github_access_token}
         HEVY_API_KEY=${config.sops.placeholder.website_hevy_api_key}
-        LASTFM_API_KEY=${config.sops.placeholder.website_lastfm_api_key}
-        LASTFM_USERNAME=${config.sops.placeholder.website_lastfm_username}
+        LISTENBRAINZ_USERNAME=rodrgds
         TRAKT_CLIENT_ID=${config.sops.placeholder.website_trakt_client_id}
         TRAKT_CLIENT_SECRET=${config.sops.placeholder.website_trakt_client_secret}
         TMDB_API_KEY=${config.sops.placeholder.website_tmdb_api_key}
@@ -172,7 +169,7 @@ in
       };
     };
 
-    systemd.services.personal-data-sync-lastfm = mkSyncService "lastfm";
+    systemd.services.personal-data-sync-listenbrainz = mkSyncService "listenbrainz";
     systemd.services.personal-data-sync-hevy = mkSyncService "hevy";
     systemd.services.personal-data-sync-github = mkSyncService "github";
     systemd.services.personal-data-sync-leetcode = mkSyncService "leetcode";
@@ -187,7 +184,7 @@ in
     };
 
     systemd.timers = {
-      personal-data-sync-lastfm = mkSyncTimer "15min" "5min";
+      personal-data-sync-listenbrainz = mkSyncTimer "15min" "5min";
       personal-data-sync-hevy = mkSyncTimer "4h" "15min";
       personal-data-sync-github = mkSyncTimer "6h" "25min";
       personal-data-sync-leetcode = mkSyncTimer "6h" "35min";
