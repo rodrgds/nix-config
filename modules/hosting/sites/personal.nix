@@ -177,7 +177,7 @@ in
     systemd.services.personal-data-sync-github = mkSyncService "github";
     systemd.services.personal-data-sync-leetcode = mkSyncService "leetcode";
     systemd.services.personal-data-sync-wetrakr = mkSyncService "wetrakr";
-    systemd.services.personal-data-sync-openpost = mkSyncService "openpost";
+    systemd.services.personal-data-sync-bluesky = mkSyncService "bluesky";
     systemd.services.personal-data-reconcile = mkSyncService "all" // {
       description = "Reconcile all personal activity sources";
       serviceConfig = (mkSyncService "all").serviceConfig // {
@@ -192,7 +192,7 @@ in
       personal-data-sync-github = mkSyncTimer "6h" "25min";
       personal-data-sync-leetcode = mkSyncTimer "6h" "35min";
       personal-data-sync-wetrakr = mkSyncTimer "2h" "40min";
-      personal-data-sync-openpost = mkSyncTimer "1h" "45min";
+      personal-data-sync-bluesky = mkSyncTimer "1h" "45min";
       personal-data-reconcile = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
