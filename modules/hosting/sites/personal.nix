@@ -106,6 +106,7 @@ in
       "website_wetrakr_client_id"
       "website_wetrakr_client_secret"
       "website_openpost_api_token"
+      "website_listenbrainz_token"
     ] (_: { });
 
     sops.templates."personal-site-env" = {
@@ -113,6 +114,7 @@ in
         GITHUB_ACCESS_TOKEN=${config.sops.placeholder.website_github_access_token}
         HEVY_API_KEY=${config.sops.placeholder.website_hevy_api_key}
         LISTENBRAINZ_USERNAME=rodrgds
+        LISTENBRAINZ_TOKEN=${config.sops.placeholder.website_listenbrainz_token}
         TRAKT_CLIENT_ID=${config.sops.placeholder.website_trakt_client_id}
         TRAKT_CLIENT_SECRET=${config.sops.placeholder.website_trakt_client_secret}
         TMDB_API_KEY=${config.sops.placeholder.website_tmdb_api_key}
@@ -175,6 +177,7 @@ in
     systemd.services.personal-data-sync-leetcode = mkSyncService "leetcode";
     systemd.services.personal-data-sync-wetrakr = mkSyncService "wetrakr";
     systemd.services.personal-data-sync-bluesky = mkSyncService "bluesky";
+    systemd.services.personal-data-sync-weather = mkSyncService "weather";
     systemd.services.personal-data-reconcile = mkSyncService "all" // {
       description = "Reconcile all personal activity sources";
       serviceConfig = (mkSyncService "all").serviceConfig // {
@@ -190,6 +193,7 @@ in
       personal-data-sync-leetcode = mkSyncTimer "6h" "35min";
       personal-data-sync-wetrakr = mkSyncTimer "2h" "40min";
       personal-data-sync-bluesky = mkSyncTimer "1h" "45min";
+      personal-data-sync-weather = mkSyncTimer "6h" "50min";
       personal-data-reconcile = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
