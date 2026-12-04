@@ -9,10 +9,10 @@ let
   cfg = config.apps.epic-games;
   launcher = pkgs.appimageTools.wrapType2 {
     pname = "epic-games-launcher";
-    version = "preview-2026-12-03";
+    version = "0.128.0";
     src = pkgs.fetchurl {
       url = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage";
-      hash = "sha256-tIZvBOy6kLjUYXP7avxd0fXuoMCkL+LOBzk3iURb3T8=";
+      hash = "sha256-NPuEAMN0VuS9qBVd/SPjVbdMTM5ELh1z6e8QbxudolA=";
     };
     # Wine loads libgnutls.so.30 at runtime for TLS.
     extraPkgs = pkgs: [ pkgs.gnutls ];
