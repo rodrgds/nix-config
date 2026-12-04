@@ -96,6 +96,8 @@ hl.config({
   },
   xwayland = {
     enabled = true,
+    -- Smoothly stretch low-resolution X11 games instead of repeating pixels.
+    use_nearest_neighbor = false,
   },
 })
 

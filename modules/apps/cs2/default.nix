@@ -83,7 +83,7 @@ in
           args = [
             "-novid"
             "-nojoy"
-            "-fullscreen"
+            "-windowed"
             "-h"
             "960"
             "-w"
