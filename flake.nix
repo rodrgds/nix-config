@@ -13,6 +13,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Vendor-signed kernel, NVIDIA modules, and boot chain for Fortnite.
+    eacnix = {
+      url = "github:samos667/eacnix/f9b97b448fa2e8cb806f3ba542bdb75addc94dcb";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.lanzaboote.follows = "";
+    };
+
     # Hermes Desktop is built from the upstream flake on Linux. macOS uses
     # the signed Homebrew cask, while sharing the same declarative remote
     # connection and SOPS token module.
