@@ -49,8 +49,7 @@ Keep a spare device with a working SOPS key. A new device's key cannot decrypt t
 
 `secrets/vps-secrets-desktop-rekey.yaml` preserves the desktop's encrypted rotation
 from before the upstream merge. It is not consumed by any service. The active
-`vps-secrets.yaml` retains the latest upstream credentials and still needs its
-desktop recipient updated from a machine that can decrypt it.
+`vps-secrets.yaml` is encrypted for the current desktop key.
 
 ## Set up a new desktop
 
