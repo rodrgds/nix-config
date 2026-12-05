@@ -10,8 +10,11 @@ sink_name() {
 
 sink_id() {
   wpctl status -n \
-    | grep -F ". $1 " \
-    | sed -E 's/^[^0-9]*([0-9]+)\..*/\1/'
+    | awk -v name="$1" 'index($0, ". " name " ") {
+        sub(/^[^0-9]*/, "")
+        sub(/\..*/, "")
+        print
+      }'
 }
 
 current_sink=$(sink_name @DEFAULT_AUDIO_SINK@)
@@ -19,12 +22,10 @@ current_sink=$(sink_name @DEFAULT_AUDIO_SINK@)
 if [ "$current_sink" = "$headset" ]; then
   next_sink="$speakers"
   next_label="Speakers"
-elif [ "$current_sink" = "$speakers" ]; then
+else
+  # Recover to the headset when another device became the default.
   next_sink="$headset"
   next_label="Headset"
-else
-  notify-send "Audio Output Error" "Unknown audio output device"
-  exit 1
 fi
 
 next_id=$(sink_id "$next_sink")

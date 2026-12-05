@@ -9,6 +9,7 @@
     ./hardware-configuration.nix
     ./hardware.nix
     ./networking.nix
+    ./fortnite.nix
   ];
 
   core.boot.enable = true;
@@ -116,6 +117,7 @@
   apps.cursor-theme.enable = true;
 
   apps.obs.enable = true;
+  apps.easyeffects.enable = true;
   apps.mpv.enable = true;
   apps.normcap.enable = true;
   apps.charm-freeze.enable = true;
@@ -128,6 +130,7 @@
   apps.flatpak.installFlatseal = false;
 
   apps.steam.enable = true;
+  apps.epic-games.enable = true;
   apps.gamemode.enable = true;
   apps.cs2.enable = true;
   apps.prismlauncher.enable = true;
@@ -142,7 +145,7 @@
   apps.beeper.enable = true;
   apps.vesktop.enable = true;
   apps.telegram.enable = true;
-  apps.anydesk.enable = true;
+  apps.anydesk.enable = false;
 
   apps.teamspeak.enable = false;
   apps.surfshark.enable = true;

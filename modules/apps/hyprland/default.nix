@@ -8,6 +8,7 @@
 }:
 let
   cfg = config.apps.hyprland;
+  cs2Enabled = config.apps.cs2.enable;
   inherit (constants) isLinux;
 
   hyprlandPackage = config.programs.hyprland.package;
@@ -211,7 +212,19 @@ in
           configType = "lua";
           systemd.enable = false;
           xwayland.enable = true;
-          extraConfig = hyprlandLua;
+          plugins = lib.optionals cs2Enabled [ pkgs.hyprlandPlugins.csgo-vulkan-fix ];
+          extraConfig =
+            hyprlandLua
+            + lib.optionalString cs2Enabled ''
+              -- Render at 4:3 and let Hyprland scale the surface, avoiding
+              -- CS2's fullscreen-windowed scaler and a nested compositor.
+              -- Home Manager loads plugins after startup. Hyprland reloads
+              -- this config when the plugin finishes loading.
+              if hl.plugin.csgo_vulkan_fix ~= nil then
+                hl.config({ plugin = { csgo_vulkan_fix = { fix_mouse = true } } })
+                hl.plugin.csgo_vulkan_fix.vkfix_app({ app = "cs2", w = 1280, h = 960 })
+              end
+            '';
         };
 
         programs.hyprlock = {

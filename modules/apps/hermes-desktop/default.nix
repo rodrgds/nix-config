@@ -9,6 +9,9 @@
 }:
 let
   cfg = config.apps.hermes-desktop;
+  hermesInput =
+    inputs.hermes-agent
+      or (throw "Restore the hermes-agent flake input before enabling Hermes Desktop on Linux.");
   inherit (constants) isDarwin isLinux;
   remoteUrl = "http://rgo-nas:9119";
   secretFile = ../../../secrets/hermes-desktop-secrets.yaml;
@@ -66,7 +69,7 @@ in
             # enters the Nix store and Desktop cannot fall back to a local
             # Hermes runtime.
             home.packages = [
-              (inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop.override {
+              (hermesInput.packages.${pkgs.stdenv.hostPlatform.system}.desktop.override {
                 # Upstream normally bundles the complete local Hermes runtime.
                 # This client must fail closed instead of ever falling back to it.
                 hermesAgent = remoteOnlyHermes;
