@@ -126,6 +126,18 @@ let
       value = config.sops.placeholder.openpost_twitter_client_secret;
     }
     {
+      name = "x-oauth2-client-id";
+      env = "X_OAUTH2_CLIENT_ID_FILE";
+      target = "/run/secrets/openpost_x_oauth2_client_id";
+      value = config.sops.placeholder.openpost_x_oauth2_client_id;
+    }
+    {
+      name = "x-oauth2-client-secret";
+      env = "X_OAUTH2_CLIENT_SECRET_FILE";
+      target = "/run/secrets/openpost_x_oauth2_client_secret";
+      value = config.sops.placeholder.openpost_x_oauth2_client_secret;
+    }
+    {
       name = "linkedin-client-id";
       env = "LINKEDIN_CLIENT_ID_FILE";
       target = "/run/secrets/openpost_linkedin_client_id";
@@ -412,6 +424,8 @@ in
         "openpost_smtp_password"
         "openpost_twitter_client_id"
         "openpost_twitter_client_secret"
+        "openpost_x_oauth2_client_id"
+        "openpost_x_oauth2_client_secret"
         "openpost_linkedin_client_id"
         "openpost_linkedin_client_secret"
         "openpost_threads_client_id"
