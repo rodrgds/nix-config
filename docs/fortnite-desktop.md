@@ -15,8 +15,27 @@ not a confirmed fix on this machine. It does not impose a frame-rate limit.
 After rebuilding, fully quit and reopen Epic before retrying the same freebuild.
 Disable the option to remove the workaround.
 
-The configuration and artifact builds have been checked. Firmware enrollment,
-booting this entry on the desktop, and Fortnite gameplay still need verification.
+The EAC boot checks and service installation passed on this desktop. The user
+confirmed gameplay works with the NVIDIA workaround; long-session stability
+still needs observation.
+
+## Update the launcher
+
+Epic owns launcher updates. Nix supplies the shortcut and AppImage runtime with
+GnuTLS for Proton. First activation or first launch downloads the official
+AppImage over HTTPS to
+`~/.local/share/epic-games-launcher/EpicGamesLauncher.AppImage`. Later rebuilds
+preserve that file, including updates installed by Epic.
+
+The runtime exports the writable `APPIMAGE` path so Epic can detect its install
+format and replace it. The launcher wrapper puts `TMPDIR` beside the AppImage
+because Epic installs updates with an atomic rename that fails across mounts.
+The binfmt runtime also includes GnuTLS so Epic's own restart can run games.
+Use the application menu or `epic-games-launcher` to retain the NVIDIA workaround.
+
+The native updater completed a 0.128.0 to 0.129.0 update and restarted successfully
+on this desktop on December 5, 2026. A rebuild is needed once to migrate the menu
+entry; subsequent Epic launcher updates do not need a rebuild.
 
 ## Enroll the gaming certificate
 
