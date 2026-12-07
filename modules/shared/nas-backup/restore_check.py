@@ -24,7 +24,9 @@ import uuid
 DATASET_LIMITS = {
     'openpost-db': (64 * 1024**2, 512 * 1024**2),
     'openpost-media': (768 * 1024**2, 2 * 1024**3),
-    'directus': (64 * 1024**2, 512 * 1024**2),
+    # The personal CMS (Payload) under its old Directus name: a 36 MB database
+    # and 76 MB of uploads with their thumbnails in Dec 2026.
+    'directus': (192 * 1024**2, 768 * 1024**2),
 }
 MAX_TAR_HEADERS = 100000
 MAX_TAR_METADATA_BYTES = 16 * 1024
