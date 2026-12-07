@@ -238,8 +238,10 @@ in
         MemoryMax = "4G";
 
         ExecStart = buildPersonalSite;
+        # --no-block: personal-cms is ordered after this unit, so waiting for
+        # it here would deadlock until this unit finished.
         ExecStartPost = [
-          "${pkgs.systemd}/bin/systemctl start personal-cms.service"
+          "${pkgs.systemd}/bin/systemctl --no-block start personal-cms.service"
           "${pkgs.systemd}/bin/systemctl --no-block try-restart personal-site-run.service"
         ];
       };
