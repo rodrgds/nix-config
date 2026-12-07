@@ -149,8 +149,6 @@ in
       "website_trakt_client_id"
       "website_trakt_client_secret"
       "website_tmdb_api_key"
-      "website_directus_url"
-      "website_directus_access_token"
       "website_personal_data_api_key"
       "website_openrouter_api_key"
       "website_wetrakr_client_id"
@@ -160,7 +158,7 @@ in
       "website_payload_secret"
       "website_payload_api_key"
       "website_refresh_secret"
-      # The CMS's first admin login is the one Directus had.
+      # The CMS admin login (named for Directus, which had it first).
       "directus_admin_email"
       "directus_admin_password"
     ] (_: { });
@@ -190,9 +188,6 @@ in
         TRAKT_CLIENT_ID=${config.sops.placeholder.website_trakt_client_id}
         TRAKT_CLIENT_SECRET=${config.sops.placeholder.website_trakt_client_secret}
         TMDB_API_KEY=${config.sops.placeholder.website_tmdb_api_key}
-        DIRECTUS_URL=${config.sops.placeholder.website_directus_url}
-        DIRECTUS_INTERNAL_URL=http://127.0.0.1:8055
-        DIRECTUS_ACCESS_TOKEN=${config.sops.placeholder.website_directus_access_token}
         PAYLOAD_URL=http://127.0.0.1:${toString cmsPort}
         PAYLOAD_API_KEY=${config.sops.placeholder.website_payload_api_key}
         SITE_REFRESH_SECRET=${config.sops.placeholder.website_refresh_secret}
@@ -339,6 +334,18 @@ in
         IOSchedulingClass = "idle";
         PrivateTmp = true;
         NoNewPrivileges = true;
+      };
+    };
+
+    # The NAS module sends personal-cms-backup there instead; this checks the
+    # newest copy on the NAS restores.
+    systemd.timers.personal-cms-backup-check = {
+      description = "Weekly personal CMS restore check";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "Sun *-*-* 05:00:00";
+        Persistent = true;
+        RandomizedDelaySec = "30min";
       };
     };
 

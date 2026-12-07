@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise evaluated Umami and Directus Caddy routes against a local upstream.
+"""Exercise evaluated Umami and CMS Caddy routes against a local upstream.
 
-Pass evaluated extraConfig as `caddy` and optionally `directus`.
+Pass evaluated extraConfig as `caddy` and optionally `cms`.
 Requires caddy on PATH. Does not contact production or submit analytics events.
 """
 
@@ -51,7 +51,7 @@ def check_proxy(config, check):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    config = re.sub(r"localhost:[0-9]+", f"127.0.0.1:{upstream.server_port}", config)
+    config = re.sub(r"(?:localhost|127\.0\.0\.1):[0-9]+", f"127.0.0.1:{upstream.server_port}", config)
     with tempfile.TemporaryDirectory(prefix="umami-caddy-test-") as temporary:
         path = Path(temporary) / "Caddyfile"
         path.write_text("{\n admin off\n auto_https off\n}\n" + f"http://127.0.0.1:{port} {{\n{config}\n}}\n")
@@ -124,7 +124,7 @@ def check_upgrade_headers(base):
     print("PASS: WebSocket upgrade strips hop-by-hop headers and preserves protocol headers")
 
 
-def check_directus(base):
+def check_cms(base):
     from urllib.parse import urlsplit
     target = urlsplit(base)
     # Linux routes the whole 127/8 range locally. Only 127.0.0.1 is trusted by
@@ -134,22 +134,22 @@ def check_directus(base):
             source_address=("127.0.0.2", 0), timeout=5)
         try:
             headers = {} if forwarded is None else {"X-Forwarded-For": forwarded}
-            client.request("GET", "/server/health", headers=headers)
+            client.request("GET", "/api/users/me", headers=headers)
             response = client.getresponse()
-            assert response.status == 403, "untrusted peer reached Directus"
+            assert response.status == 403, "untrusted peer reached the CMS"
             response.read()
         finally:
             client.close()
-    with urllib.request.urlopen(base + "/server/health", timeout=5) as response:
+    with urllib.request.urlopen(base + "/api/users/me", timeout=5) as response:
         assert response.status == 200, "trusted local administration was blocked"
-    print("PASS: Directus rejects untrusted peers and spoofed forwarding headers")
+    print("PASS: the CMS rejects untrusted peers and spoofed forwarding headers")
 
 
 def main():
     configs = json.loads(Path(sys.argv[1]).read_text())
     check_proxy(configs["caddy"], check_umami)
-    if "directus" in configs:
-        check_proxy(configs["directus"], check_directus)
+    if "cms" in configs:
+        check_proxy(configs["cms"], check_cms)
 
 
 if __name__ == "__main__":

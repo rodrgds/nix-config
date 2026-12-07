@@ -16,7 +16,9 @@ let
       "openpost-media:tar-gzip"
     ]
     ++ lib.optional config.vps.vaultwarden.enable "vaultwarden:tar-gzip"
-    ++ lib.optional config.vps.directus.enable "directus:tar-gzip"
+    # The "directus" dataset now carries the personal CMS (Payload): the NAS
+    # receiver accepts only the datasets it was set up with.
+    ++ lib.optional config.vps.hosting.sites.personal.enable "directus:tar-gzip"
     ++ lib.optional config.vps.umami.enable "umami-db:gzip"
     ++ lib.optional config.vps.shlink.enable "shlink-db:gzip"
     ++ lib.optional config.vps.unprompted.enable "unprompted-db:gzip";
@@ -260,11 +262,11 @@ in
           (sqliteArchive "/var/lib/vaultwarden/data" "db.sqlite3")
           "";
     })
-    (lib.mkIf config.vps.directus.enable {
-      directus-backup =
-        job "directus-backup" "directus" "tar-gzip" (sqliteArchive "/var/lib/directus" "database/data.db")
+    (lib.mkIf config.vps.hosting.sites.personal.enable {
+      personal-cms-backup =
+        job "personal-cms-backup" "directus" "tar-gzip" (sqliteArchive "/var/lib/personal-cms" "cms.db")
           "";
-      directus-backup-check = restoreJob "directus-backup-check" "directus";
+      personal-cms-backup-check = restoreJob "personal-cms-backup-check" "directus";
     })
     (lib.mkIf config.vps.umami.enable {
       umami-postgres-backup = job "umami-postgres-backup" "umami-db" "gzip" ''

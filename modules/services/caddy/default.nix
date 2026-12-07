@@ -121,27 +121,6 @@ let
       '';
     };
 
-    # Directus CMS
-    "directus.rgo.pt" = {
-      extraConfig = ''
-        # Keep CMS administration private across upstream upgrades. Allow only
-        # Tailnet and loopback connection peers, never caller-supplied
-        # forwarding headers.
-        @outsideTailnet {
-          not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.1 ::1
-        }
-        respond @outsideTailnet 403
-        reverse_proxy localhost:${toString (cfg.internalPorts.directus or 8055)}
-
-        header {
-          Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-          X-Content-Type-Options "nosniff"
-          X-Frame-Options "SAMEORIGIN"
-          X-XSS-Protection "1; mode=block"
-        }
-      '';
-    };
-
     # TRNDb CMS
     "trndb.rgo.pt" = {
       extraConfig = ''
@@ -230,7 +209,6 @@ let
     "temporal.rgo.pt" = "postiz-temporal-ui";
     "webhooks.rgo.pt" = "webhooks.rgo.pt";
     "app.openpo.st" = "openpost";
-    "directus.rgo.pt" = "directus";
     "trndb.rgo.pt" = "trndb";
     "url.rgo.pt" = "url.rgo.pt";
     "ref.rgo.pt" = "ref.rgo.pt";

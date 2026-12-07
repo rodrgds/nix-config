@@ -324,8 +324,8 @@
               builtins.toJSON {
                 caddy =
                   self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."cool.rgo.pt".extraConfig;
-                directus =
-                  self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."directus.rgo.pt".extraConfig;
+                cms =
+                  self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."cms.rgo.pt".extraConfig;
               }
             );
           in

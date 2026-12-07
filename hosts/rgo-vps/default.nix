@@ -70,16 +70,10 @@ in
     ];
   };
 
-  # In Tailscale DNS, add this IP as a nameserver restricted to directus.rgo.pt
-  # and cms.rgo.pt.
+  # In Tailscale DNS, this IP is the nameserver restricted to cms.rgo.pt.
   # Clients must accept Tailscale DNS; unrelated domains retain their resolvers.
   # Keep public DNS on the public VPS address for Caddy's ACME challenges.
   services.adguardhome.settings.filtering.rewrites = [
-    {
-      domain = "directus.rgo.pt";
-      answer = tailscaleIPv4;
-      enabled = true;
-    }
     {
       domain = "cms.rgo.pt";
       answer = tailscaleIPv4;
@@ -91,7 +85,6 @@ in
   vps.umami.enable = true;
   vps.vaultwarden.enable = true;
   vps.teamspeak.enable = true;
-  vps.directus.enable = true;
   vps.shlink = {
     enable = true;
     extraDomains = [ "ref.rgo.pt" ];
