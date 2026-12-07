@@ -7,6 +7,11 @@
 let
   cfg = config.vps.hosting.sites.personal;
   personalPort = 4321;
+  # Payload (the site's CMS, cms/ in the same repository). Its database and
+  # uploads live in /var/lib/personal-cms, outside the checkout.
+  cmsPort = 3100;
+  cmsState = "/var/lib/personal-cms";
+  cmsBackups = "/var/backup/personal-cms";
 
   buildPersonalSite = pkgs.writeShellScript "build-personal-site" ''
     set -euo pipefail
@@ -20,6 +25,17 @@ let
     ${pkgs.git}/bin/git fetch --prune origin main
     ${pkgs.git}/bin/git reset --hard origin/main
     ${pkgs.git}/bin/git clean -fd
+
+    # The CMS rebuilds only when cms/ changed. It stops while building, since
+    # the build replaces the files the running server reads; the site serves
+    # its cached copies meanwhile.
+    cms_tree="$(${pkgs.git}/bin/git rev-parse HEAD:cms)"
+    if [ "$(cat cms/.next/.built-tree 2>/dev/null)" != "$cms_tree" ]; then
+      ${pkgs.systemd}/bin/systemctl stop personal-cms.service || true
+      (cd cms && ${pkgs.bun}/bin/bun install --frozen-lockfile && ${pkgs.bun}/bin/bun run build)
+      echo "$cms_tree" > cms/.next/.built-tree
+    fi
+
     ${pkgs.bun}/bin/bun install --frozen-lockfile
     ${pkgs.bun}/bin/bun run build
   '';
@@ -42,33 +58,63 @@ let
     exec ${pkgs.bun}/bin/bun run personal-data sync --source all --full
   '';
 
-  waitForDirectus = pkgs.writeShellScript "wait-for-directus" ''
+  waitForCms = pkgs.writeShellScript "wait-for-personal-cms" ''
     set -euo pipefail
     exec ${pkgs.curl}/bin/curl \
       --fail \
       --silent \
       --show-error \
-      --retry 60 \
+      --output /dev/null \
+      --retry 90 \
       --retry-all-errors \
       --retry-delay 2 \
-      --retry-max-time 120 \
+      --retry-max-time 300 \
       --max-time 5 \
-      http://127.0.0.1:8055/server/ping
+      http://127.0.0.1:${toString cmsPort}/api/users/me
+  '';
+
+  # A consistent copy of the CMS database and its uploads, seven kept.
+  backupCms = pkgs.writeShellScript "backup-personal-cms" ''
+    set -euo pipefail
+    timestamp="$(${pkgs.coreutils}/bin/date --utc +%Y%m%dT%H%M%SZ)"
+    archive="${cmsBackups}/personal-cms-$timestamp.tar.gz"
+    temporary="$(${pkgs.coreutils}/bin/mktemp -d "${cmsBackups}/.backup-XXXXXXXX")"
+    cleanup() {
+      ${pkgs.coreutils}/bin/rm -rf -- "$temporary"
+      if [ ! -f "$archive.sha256" ]; then
+        ${pkgs.coreutils}/bin/rm --force -- "$archive"
+      fi
+    }
+    trap cleanup EXIT
+
+    ${pkgs.sqlite}/bin/sqlite3 -cmd ".timeout 30000" ${cmsState}/cms.db ".backup '$temporary/cms.db'"
+    ${pkgs.gnutar}/bin/tar --create --gzip --file "$archive" \
+      --directory "$temporary" cms.db \
+      --directory ${cmsState} media
+    ${pkgs.coreutils}/bin/sha256sum "$archive" > "$archive.sha256"
+
+    ${pkgs.findutils}/bin/find ${cmsBackups} -maxdepth 1 -type f -name 'personal-cms-*.tar.gz' -printf '%T@ %p\n' \
+      | ${pkgs.coreutils}/bin/sort --numeric-sort --reverse \
+      | ${pkgs.coreutils}/bin/tail --lines=+8 \
+      | ${pkgs.gawk}/bin/awk '{ sub(/^[^ ]+ /, ""); print }' \
+      | while read -r stale; do
+          ${pkgs.coreutils}/bin/rm --force -- "$stale" "$stale.sha256"
+        done
   '';
 
   mkSyncService = source: {
-    description = "Sync ${source} into the personal Directus store";
+    description = "Sync ${source} into the personal CMS";
     after = [
       "network-online.target"
       "personal-site.service"
-      "podman-directus.service"
+      "personal-cms.service"
     ];
     wants = [ "network-online.target" ];
     serviceConfig = {
       Type = "oneshot";
       EnvironmentFile = config.sops.templates."personal-site-env".path;
       WorkingDirectory = "/var/lib/personal-site";
-      ExecStartPre = waitForDirectus;
+      ExecStartPre = waitForCms;
       ExecStart = syncPersonalData source;
       TimeoutStartSec = "30min";
       Nice = 5;
@@ -107,7 +153,29 @@ in
       "website_wetrakr_client_secret"
       "website_openpost_api_token"
       "website_listenbrainz_token"
+      "website_payload_secret"
+      "website_payload_api_key"
+      "website_refresh_secret"
+      # The CMS's first admin login is the one Directus had.
+      "directus_admin_email"
+      "directus_admin_password"
     ] (_: { });
+
+    sops.templates."personal-cms-env" = {
+      content = ''
+        PAYLOAD_SECRET=${config.sops.placeholder.website_payload_secret}
+        DATABASE_URL=file:${cmsState}/cms.db
+        MEDIA_DIR=${cmsState}/media
+        ADMIN_EMAIL=${config.sops.placeholder.directus_admin_email}
+        ADMIN_PASSWORD=${config.sops.placeholder.directus_admin_password}
+        SITE_API_KEY=${config.sops.placeholder.website_payload_api_key}
+        SITE_REFRESH_URL=http://127.0.0.1:${toString personalPort}/api/refresh
+        SITE_REFRESH_SECRET=${config.sops.placeholder.website_refresh_secret}
+        NODE_ENV=production
+      '';
+      owner = "personal-cms";
+      mode = "0400";
+    };
 
     sops.templates."personal-site-env" = {
       content = ''
@@ -121,6 +189,9 @@ in
         DIRECTUS_URL=${config.sops.placeholder.website_directus_url}
         DIRECTUS_INTERNAL_URL=http://127.0.0.1:8055
         DIRECTUS_ACCESS_TOKEN=${config.sops.placeholder.website_directus_access_token}
+        PAYLOAD_URL=http://127.0.0.1:${toString cmsPort}
+        PAYLOAD_API_KEY=${config.sops.placeholder.website_payload_api_key}
+        SITE_REFRESH_SECRET=${config.sops.placeholder.website_refresh_secret}
         PERSONAL_DATA_API_KEY=${config.sops.placeholder.website_personal_data_api_key}
         OPENROUTER_API_KEY=${config.sops.placeholder.website_openrouter_api_key}
         WETRAKR_CLIENT_ID=${config.sops.placeholder.website_wetrakr_client_id}
@@ -167,7 +238,10 @@ in
         MemoryMax = "4G";
 
         ExecStart = buildPersonalSite;
-        ExecStartPost = "${pkgs.systemd}/bin/systemctl --no-block try-restart personal-site-run.service";
+        ExecStartPost = [
+          "${pkgs.systemd}/bin/systemctl start personal-cms.service"
+          "${pkgs.systemd}/bin/systemctl --no-block try-restart personal-site-run.service"
+        ];
       };
     };
 
@@ -204,9 +278,81 @@ in
       };
     };
 
+    users.users.personal-cms = {
+      isSystemUser = true;
+      group = "personal-cms";
+      home = cmsState;
+    };
+    users.groups.personal-cms = { };
+
+    systemd.tmpfiles.rules = [ "d ${cmsBackups} 0700 root root -" ];
+
+    systemd.services.personal-cms = {
+      description = "Personal site CMS (Payload)";
+      after = [
+        "network.target"
+        "personal-site.service"
+      ];
+      wantedBy = [ "multi-user.target" ];
+
+      path = [ pkgs.nodejs ];
+
+      environment = {
+        # sharp and libsql ship prebuilt binaries linked against libstdc++.
+        LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
+        NEXT_TELEMETRY_DISABLED = "1";
+      };
+
+      serviceConfig = {
+        Type = "simple";
+        User = "personal-cms";
+        Group = "personal-cms";
+        EnvironmentFile = config.sops.templates."personal-cms-env".path;
+        StateDirectory = "personal-cms";
+        StateDirectoryMode = "0700";
+        WorkingDirectory = "/var/lib/personal-site/cms";
+        # Migrations in cms/src/migrations run as it starts.
+        ExecStart = "${pkgs.nodejs}/bin/node node_modules/next/dist/bin/next start --port ${toString cmsPort} --hostname 127.0.0.1";
+        Restart = "always";
+        RestartSec = "5s";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [ cmsState ];
+        UMask = "0077";
+      };
+    };
+
+    systemd.services.personal-cms-backup = {
+      description = "Back up the personal CMS database and uploads";
+      after = [ "personal-cms.service" ];
+      path = [ pkgs.gzip ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = backupCms;
+        Nice = 10;
+        IOSchedulingClass = "idle";
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+      };
+    };
+
+    systemd.timers.personal-cms-backup = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 03:40:00";
+        Persistent = true;
+        RandomizedDelaySec = "20min";
+      };
+    };
+
     systemd.services.personal-site-run = {
       description = "Personal Astro Website Server";
-      after = [ "personal-site.service" ];
+      after = [
+        "personal-site.service"
+        "personal-cms.service"
+      ];
       wantedBy = [ "multi-user.target" ];
       wants = [ "personal-site.service" ];
 
@@ -222,7 +368,7 @@ in
 
       serviceConfig = {
         Type = "simple";
-        # Runtime only reads the root-owned checkout and talks to Directus.
+        # Runtime only reads the root-owned checkout and talks to the CMS.
         # Keep source builds/syncs separate from the public server identity.
         DynamicUser = true;
         User = "personal-site-runtime";
@@ -241,6 +387,29 @@ in
 
     vps.caddy.internalPorts = {
       personal = personalPort;
+      personal-cms = cmsPort;
+    };
+
+    # The CMS admin, for Tailnet peers only (like Directus before it).
+    services.caddy.virtualHosts."cms.rgo.pt" = {
+      logFormat = config.vps.caddy.accessLogFor "cms.rgo.pt";
+      extraConfig = ''
+        @outsideTailnet {
+          not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.1 ::1
+        }
+        respond @outsideTailnet 403
+        request_body {
+          max_size 200MB
+        }
+        reverse_proxy 127.0.0.1:${toString cmsPort}
+
+        header {
+          Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+          X-Content-Type-Options "nosniff"
+          X-Frame-Options "SAMEORIGIN"
+          Referrer-Policy "strict-origin-when-cross-origin"
+        }
+      '';
     };
 
     services.caddy.virtualHosts."rgo.pt" = {
