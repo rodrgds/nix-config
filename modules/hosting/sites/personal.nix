@@ -36,6 +36,10 @@ let
       echo "$cms_tree" > cms/.next/.built-tree
     fi
 
+    # The site build prerenders pages that read the CMS.
+    ${pkgs.systemd}/bin/systemctl start personal-cms.service
+    ${waitForCms}
+
     ${pkgs.bun}/bin/bun install --frozen-lockfile
     ${pkgs.bun}/bin/bun run build
   '';
@@ -238,10 +242,7 @@ in
         MemoryMax = "4G";
 
         ExecStart = buildPersonalSite;
-        # --no-block: personal-cms is ordered after this unit, so waiting for
-        # it here would deadlock until this unit finished.
         ExecStartPost = [
-          "${pkgs.systemd}/bin/systemctl --no-block start personal-cms.service"
           "${pkgs.systemd}/bin/systemctl --no-block try-restart personal-site-run.service"
         ];
       };
@@ -291,10 +292,9 @@ in
 
     systemd.services.personal-cms = {
       description = "Personal site CMS (Payload)";
-      after = [
-        "network.target"
-        "personal-site.service"
-      ];
+      # Not ordered after personal-site: the site build starts the CMS and
+      # waits for it, since prerendered pages read it.
+      after = [ "network.target" ];
       wantedBy = [ "multi-user.target" ];
 
       path = [ pkgs.nodejs ];
@@ -317,6 +317,8 @@ in
         ExecStart = "${pkgs.nodejs}/bin/node node_modules/next/dist/bin/next start --port ${toString cmsPort} --hostname 127.0.0.1";
         Restart = "always";
         RestartSec = "5s";
+        # Node exits 143 on SIGTERM.
+        SuccessExitStatus = [ 143 ];
         NoNewPrivileges = true;
         PrivateTmp = true;
         ProtectHome = true;
