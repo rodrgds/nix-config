@@ -4,6 +4,7 @@
   config,
   lib,
   pkgs,
+  username,
   ...
 }:
 let
@@ -157,6 +158,21 @@ let
       echo "podman-image-cleanup: cleanup complete ($mode)"
     '';
   };
+  # Daily host disk hygiene. It reuses podman-image-cleanup under the shared
+  # maintenance lock, so it never runs during a build or deployment.
+  podmanHostCleanup = pkgs.writeShellApplication {
+    name = "podman-host-cleanup";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.findutils
+      pkgs.getent
+      pkgs.jq
+      pkgs.podman
+      podmanImageCleanup
+      pkgs.util-linux
+    ];
+    text = builtins.readFile ./host-cleanup.sh;
+  };
 in
 {
   options.services.podman = {
@@ -213,6 +229,7 @@ in
     environment.systemPackages = [
       pkgs.podman-compose
       podmanHealthUnitCleanup
+      podmanHostCleanup
       podmanImageCleanup
     ];
 
@@ -224,7 +241,9 @@ in
     '';
 
     # Failed deployment candidates remain available for diagnosis until this
-    # conservative age-filtered sweep. Deployments run immediate mode on success.
+    # sweep. Deployments run immediate mode on success. The service wraps
+    # podman-image-cleanup with build leftovers, stale candidate containers,
+    # rootless images and stale Trivy caches, and skips when the lock is busy.
     systemd.services.podman-image-cleanup = {
       description = "Remove abandoned rootful Podman images and build cache";
       serviceConfig = {
@@ -233,13 +252,27 @@ in
       };
     };
 
-    systemd.timers.podman-image-cleanup = {
-      description = "Daily abandoned Podman image cleanup";
+    systemd.services.podman-host-cleanup = {
+      description = "Remove stale build, container, image and cache leftovers";
+      environment.ROOTLESS_USER = username;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${podmanHostCleanup}/bin/podman-host-cleanup";
+        TimeoutStartSec = "30min";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+      };
+    };
+
+    # 03:10 sits between the 02:30 and 03:40 jobs and clear of the 04:00
+    # maintenance window and the 05:30 Nix GC.
+    systemd.timers.podman-host-cleanup = {
+      description = "Daily host disk cleanup";
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnCalendar = "daily";
+        OnCalendar = "*-*-* 03:10:00";
         Persistent = true;
-        RandomizedDelaySec = "1h";
+        RandomizedDelaySec = "10m";
       };
     };
 

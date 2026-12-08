@@ -235,7 +235,7 @@ in
   };
 
   services.journald.extraConfig = ''
-    SystemMaxUse=512M
+    SystemMaxUse=200M
     SystemMaxFileSize=64M
     RuntimeMaxUse=64M
   '';
