@@ -406,6 +406,10 @@ in
           "autovacuum_vacuum_scale_factor=0.05"
           "-c"
           "autovacuum_analyze_scale_factor=0.02"
+          "-c"
+          "shared_preload_libraries=pg_stat_statements"
+          "-c"
+          "track_io_timing=on"
         ];
         environmentFiles = [ config.sops.templates.montra-postgres-env.path ];
         volumes = [ "/var/lib/montra/postgres:/var/lib/postgresql/data" ];
