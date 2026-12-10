@@ -115,6 +115,23 @@ let
       '';
     };
 
+    # OpenPost upload host. DNS-only, so it bypasses Cloudflare's request-body
+    # limit; it serves only the ticket-authenticated MCP upload endpoint.
+    "upload.openpo.st" = {
+      extraConfig = ''
+        @upload {
+          method PUT OPTIONS
+          path /mcp/media-upload
+        }
+        handle @upload {
+          reverse_proxy localhost:${toString (cfg.internalPorts.openpost or 8090)}
+        }
+        handle {
+          respond 404
+        }
+      '';
+    };
+
     # Redirect old domain to app
     "openpost.rgo.pt" = {
       extraConfig = ''
@@ -210,6 +227,7 @@ let
     "temporal.rgo.pt" = "postiz-temporal-ui";
     "webhooks.rgo.pt" = "webhooks.rgo.pt";
     "app.openpo.st" = "openpost";
+    "upload.openpo.st" = "openpost";
     "trndb.rgo.pt" = "trndb";
     "url.rgo.pt" = "url.rgo.pt";
     "ref.rgo.pt" = "ref.rgo.pt";

@@ -111,6 +111,9 @@ in
       # Behind Cloudflare's proxy, Caddy forwards the edge hop as well, so the
       # app resolves the visitor through both trusted layers.
       OPENPOST_TRUSTED_PROXY_CIDRS = lib.concatStringsSep "," ([ "10.88.0.1/32" ] ++ cloudflareIps);
+      # MCP file-picker uploads go to a DNS-only host so files over
+      # Cloudflare's 100 MB request-body limit still reach the server.
+      OPENPOST_UPLOAD_URL = "https://upload.openpo.st";
       # Applied only after both web and worker run the review-aware release.
       OPENPOST_CLIENT_REVIEWS_ENABLED = "true";
       OPENPOST_FEEDBACK_ENABLED = "true";
