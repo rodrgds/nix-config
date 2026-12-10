@@ -61,6 +61,9 @@ in
 
   vps.enableAll = false;
   vps.caddy.enable = true;
+  # Proxied through Cloudflare since 2026-12-10; refuse direct connections so
+  # the edge's WAF and limits cannot be bypassed.
+  vps.caddy.cloudflareOnlyHosts = [ "app.openpo.st" ];
   services.podman.enable = true;
 
   vps.adguardhome = {
