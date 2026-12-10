@@ -563,6 +563,25 @@ in
         "/var/lib/openpost/postgres:/var/lib/postgresql/data"
       ];
 
+      # Sized for the 1.5 GB container. Longer checkpoints and compressed WAL
+      # cut full-page writes from the job queue's steady updates;
+      # pg_stat_statements and I/O timing keep query costs inspectable.
+      cmd = [
+        "postgres"
+        "-c"
+        "shared_buffers=256MB"
+        "-c"
+        "effective_cache_size=768MB"
+        "-c"
+        "checkpoint_timeout=15min"
+        "-c"
+        "wal_compression=lz4"
+        "-c"
+        "shared_preload_libraries=pg_stat_statements"
+        "-c"
+        "track_io_timing=on"
+      ];
+
       extraOptions = [
         "--network=podman"
         "--health-cmd=sh -ec 'attempt=0; until pg_isready -h 127.0.0.1 -U ${openpostPostgresUser} -d ${openpostPostgresDatabase}; do attempt=$((attempt + 1)); [ \"$attempt\" -ge 60 ] && exit 1; sleep 1; done'"
