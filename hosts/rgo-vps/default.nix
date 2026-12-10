@@ -8,6 +8,7 @@
 }:
 let
   rootDisk = import ./root-disk.nix;
+  cloudflareIps = import ../../modules/shared/cloudflare-ips.nix;
   tailscaleIPv4 = "100.69.139.47";
 in
 {
@@ -107,7 +108,9 @@ in
     bootstrapRevision = "b1ac08bb6cb611eee1aca41216487e0161484e61";
     extraEnvironment = {
       # Caddy reaches the container through the verified Podman bridge gateway.
-      OPENPOST_TRUSTED_PROXY_CIDRS = "10.88.0.1/32";
+      # Behind Cloudflare's proxy, Caddy forwards the edge hop as well, so the
+      # app resolves the visitor through both trusted layers.
+      OPENPOST_TRUSTED_PROXY_CIDRS = lib.concatStringsSep "," ([ "10.88.0.1/32" ] ++ cloudflareIps);
       # Applied only after both web and worker run the review-aware release.
       OPENPOST_CLIENT_REVIEWS_ENABLED = "true";
       OPENPOST_FEEDBACK_ENABLED = "true";

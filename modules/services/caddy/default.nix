@@ -8,6 +8,7 @@
 }:
 let
   cfg = config.vps.caddy;
+  cloudflareIps = import ../../shared/cloudflare-ips.nix;
 
   staticVirtualHosts = {
     # n8n - workflow automation
@@ -277,6 +278,17 @@ in
       enable = true;
       # GHSA-8qx7-j2v2-x6q5 affects both locked package sets at 2.11.4.
       package = pkgs.callPackage ./_package.nix { };
+
+      # Requests through Cloudflare's proxy arrive from its edge. Trust its
+      # forwarded client address only from those ranges, read right to left,
+      # so direct visitors cannot spoof X-Forwarded-For.
+      globalConfig = ''
+        servers {
+          trusted_proxies static ${lib.concatStringsSep " " cloudflareIps}
+          trusted_proxies_strict
+          client_ip_headers CF-Connecting-IP X-Forwarded-For
+        }
+      '';
 
       virtualHosts = lib.mapAttrs withAccessLog (activeStaticVirtualHosts // dynamicVirtualHosts);
     };
