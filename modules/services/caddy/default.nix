@@ -254,6 +254,23 @@ let
     '';
 
   withAccessLog = domain: virtualHost: virtualHost // { logFormat = cfg.accessLogFor domain; };
+
+  # A host proxied through Cloudflare accepts connections only from its edge
+  # (and loopback for local checks), so the origin cannot be used to bypass
+  # Cloudflare's protections or spoof forwarded client addresses.
+  withOriginLock =
+    domain: virtualHost:
+    if builtins.elem domain cfg.cloudflareOnlyHosts then
+      virtualHost
+      // {
+        extraConfig = ''
+          @notCloudflare not remote_ip ${lib.concatStringsSep " " cloudflareIps} 127.0.0.0/8 ::1
+          abort @notCloudflare
+        ''
+        + virtualHost.extraConfig;
+      }
+    else
+      virtualHost;
 in
 {
   options.vps.caddy = {
@@ -263,6 +280,12 @@ in
       type = lib.types.attrsOf lib.types.int;
       default = { };
       description = "Map of service names to internal ports";
+    };
+
+    cloudflareOnlyHosts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Hosts proxied through Cloudflare that refuse connections from anywhere but its edge. Enable a host only after its DNS record is proxied.";
     };
 
     accessLogFor = lib.mkOption {
@@ -290,7 +313,9 @@ in
         }
       '';
 
-      virtualHosts = lib.mapAttrs withAccessLog (activeStaticVirtualHosts // dynamicVirtualHosts);
+      virtualHosts = lib.mapAttrs (
+        domain: virtualHost: withAccessLog domain (withOriginLock domain virtualHost)
+      ) (activeStaticVirtualHosts // dynamicVirtualHosts);
     };
   };
 }
