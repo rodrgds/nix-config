@@ -28,5 +28,5 @@ final: prev: {
 
   # Fast-moving tools come prebuilt from nixpkgs-unstable instead of being
   # compiled from their upstream flakes on every input update.
-  inherit (final.unstable) devenv handy;
+  inherit (final.unstable) devenv;
 }

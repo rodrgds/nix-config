@@ -258,11 +258,10 @@ hl.bind(mod .. " + N", hl.dsp.exec_cmd("thunar"))
 hl.bind(mod .. " + period", hl.dsp.exec_cmd("vicinae 'vicinae://launch/core/search-emojis'"))
 hl.bind(mod .. " + D", hl.dsp.exec_cmd("vicinae toggle"))
 
--- Handy documents compositor-owned shortcuts for Wayland. The second process
--- forwards the command to the already-running hidden service and exits.
-hl.bind("CTRL + space", hl.dsp.exec_cmd("handy --toggle-transcription"))
--- Dunst removed its own keyboard-grab shortcuts; keep the remaining actions
--- in the compositor without taking Handy's primary shortcut.
+-- Keep dictation available when a fullscreen client inhibits shortcuts.
+hl.bind("CTRL + space", hl.dsp.exec_cmd("hex dictation toggle"), { dont_inhibit = true })
+
+-- Dunst delegates its keyboard shortcuts to the compositor.
 hl.bind("CTRL + SHIFT + space", hl.dsp.exec_cmd("dunstctl close-all"))
 hl.bind("CTRL + grave", hl.dsp.exec_cmd("dunstctl history-pop"))
 hl.bind("CTRL + SHIFT + period", hl.dsp.exec_cmd("dunstctl context"))

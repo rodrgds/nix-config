@@ -8,6 +8,7 @@
 }:
 let
   cfg = config.apps.hyprland;
+  hexDictation = pkgs.callPackage ./_hex.nix { };
   cs2Enabled = config.apps.cs2.enable;
   inherit (constants) isLinux;
 
@@ -164,6 +165,7 @@ in
     environment.systemPackages = with pkgs; [
       awww
       grim
+      hexDictation
       hyprpicker
       hyprsunset
       sddmTheme
@@ -385,16 +387,16 @@ in
             };
           };
 
-          handy-hyprland = {
+          hex-hyprland = {
             Unit = {
-              Description = "Handy transcription service for Hyprland";
+              Description = "Hex transcription service for Hyprland";
               After = [ "graphical-session.target" ];
               PartOf = [ "graphical-session.target" ];
             };
             Install.WantedBy = [ "graphical-session.target" ];
             Service = {
               ExecCondition = hyprlandCondition;
-              ExecStart = "${pkgs.handy}/bin/handy --start-hidden";
+              ExecStart = "${lib.getExe hexDictation} service";
               Restart = "on-failure";
               RestartSec = "2s";
               Slice = "app-graphical.slice";
