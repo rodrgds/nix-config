@@ -49,6 +49,7 @@ in
           # Both provide the `opencode` binary, so uninstall V1 first.
           npm.cliPackages.opencode = {
             package = "@opencode/cli@latest";
+            allowScripts = [ "@opencode/cli" ];
             retiredPackages = [ "opencode-ai" ];
           };
           npm.retiredPackages = [ "@vectorize-io/hindsight-coding-agents" ];

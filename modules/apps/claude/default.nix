@@ -8,6 +8,8 @@
 }:
 let
   cfg = config.apps.claude;
+  toolchain = config.apps.javascript-toolchain;
+  claudeBin = "${toolchain.npm.binDir}/claude";
   executorConfig =
     name: url:
     pkgs.writeText name (
@@ -68,7 +70,30 @@ in
     apps.agents.enable = true;
     apps.javascript-toolchain = {
       enable = true;
-      npm.cliPackages.claude.package = "@anthropic-ai/claude-code@latest";
+      npm.cliPackages.claude = {
+        package = "@anthropic-ai/claude-code@latest";
+        allowScripts = [ "@anthropic-ai/claude-code" ];
+        bootstrapChecks = [
+          "${lib.escapeShellArg claudeBin} --version >/dev/null 2>&1"
+        ];
+        # claude-code ships its platform binary as an optional dependency and
+        # its postinstall exits 0 with a broken stub if that download is dropped
+        # (e.g. sleep mid-update). Verify the binary runs and retry once.
+        postUpdate = [
+          ''
+            if ! ${lib.escapeShellArg claudeBin} --version >/dev/null 2>&1; then
+              npm install \
+                --global \
+                --prefix "$install_root" \
+                --no-audit \
+                --no-fund \
+                --allow-scripts=@anthropic-ai/claude-code \
+                @anthropic-ai/claude-code@latest
+              ${lib.escapeShellArg claudeBin} --version >/dev/null
+            fi
+          ''
+        ];
+      };
     };
 
     home-manager.users.${username} = { lib, ... }: {

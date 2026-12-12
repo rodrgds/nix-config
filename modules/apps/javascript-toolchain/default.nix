@@ -21,12 +21,20 @@ let
 
   cliPackages = builtins.attrValues cfg.npm.cliPackages;
   managedPackageSpecs = map (cliPackage: cliPackage.package) cliPackages;
+  allowScriptsPackages = lib.unique (
+    lib.flatten (map (cliPackage: cliPackage.allowScripts) cliPackages)
+  );
+  allowScriptsCsv = lib.concatStringsSep "," allowScriptsPackages;
+  allowScriptsArgs = lib.optionals (allowScriptsPackages != [ ]) [
+    (lib.escapeShellArg "--allow-scripts=${allowScriptsCsv}")
+  ];
   retiredPackages = lib.unique (
     cfg.npm.retiredPackages ++ lib.flatten (map (cliPackage: cliPackage.retiredPackages) cliPackages)
   );
   retiredPackagePaths = map (package: "lib/node_modules/${package}") retiredPackages;
   managedBinaries = lib.unique (lib.flatten (map (cliPackage: cliPackage.binaries) cliPackages));
   bootstrapFiles = lib.unique (lib.flatten (map (cliPackage: cliPackage.bootstrapFiles) cliPackages));
+  bootstrapChecks = lib.flatten (map (cliPackage: cliPackage.bootstrapChecks) cliPackages);
   postUpdateHooks = lib.concatStringsSep "\n" (
     lib.flatten (map (cliPackage: cliPackage.postUpdate) cliPackages)
   );
@@ -75,11 +83,16 @@ let
 
       if [ "''${#managed_packages[@]}" -gt 0 ]; then
         npm install \
-          --global \
-          --prefix "$install_root" \
-          --no-audit \
-          --no-fund \
-          "''${managed_packages[@]}"
+          ${lib.concatStringsSep " \\\n          " (
+            [
+              "--global"
+              ''--prefix "$install_root"''
+              "--no-audit"
+              "--no-fund"
+            ]
+            ++ allowScriptsArgs
+            ++ [ ''"''${managed_packages[@]}"'' ]
+          )}
       fi
 
       ${postUpdateHooks}
@@ -194,6 +207,18 @@ in
                   description = "Paths under the install root that must exist after bootstrap.";
                 };
 
+                bootstrapChecks = lib.mkOption {
+                  type = lib.types.listOf lib.types.lines;
+                  default = [ ];
+                  description = "Shell checks that must succeed for the installed CLI to count as bootstrapped.";
+                };
+
+                allowScripts = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "npm package names allowed to run install lifecycle scripts.";
+                };
+
                 retiredPackages = lib.mkOption {
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
@@ -276,6 +301,16 @@ in
                 fi
               done
             fi
+
+            ${lib.optionalString (bootstrapChecks != [ ]) ''
+              if [ "$needs_bootstrap" = "0" ]; then
+                ${lib.concatMapStringsSep "\n" (check: ''
+                  if [ "$needs_bootstrap" = "0" ] && ! ( ${check} ); then
+                    needs_bootstrap=1
+                  fi
+                '') bootstrapChecks}
+              fi
+            ''}
 
             if [ "$needs_bootstrap" = "1" ]; then
               ${updateScript}/bin/update-javascript-toolchain
