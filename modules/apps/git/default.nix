@@ -45,6 +45,11 @@ in
 
             # macOS-specific: use osxkeychain for credential storage
             credential.helper = lib.mkIf isDarwin "osxkeychain";
+
+            # Work laptop: global pre-push guard installed by the employer's install-guard.sh.
+            # Its other hooks pass through to each repository's .git/hooks. Tools that refuse a
+            # global hooksPath (prek, pre-commit) install with GIT_CONFIG_GLOBAL=/dev/null.
+            core.hooksPath = lib.mkIf isDarwin "${homeDir}/.augusta/git-hooks";
           };
         };
 
