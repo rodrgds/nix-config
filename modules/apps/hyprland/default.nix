@@ -164,7 +164,6 @@ in
 
     environment.systemPackages = with pkgs; [
       awww
-      dotool # toggle_jiggle.sh
       grim
       hexDictation
       hyprpicker
