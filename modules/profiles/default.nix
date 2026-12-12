@@ -31,6 +31,8 @@ let
   developmentPackages = [
     pkgs.sqlite
     pkgs.devenv
+    # Work access to Azure (Ascendia's Zorn VMs and Key Vault); login state stays in ~/.azure.
+    pkgs.azure-cli
   ];
 in
 {
