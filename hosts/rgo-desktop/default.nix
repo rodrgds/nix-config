@@ -145,7 +145,7 @@
   apps.beeper.enable = true;
   apps.vesktop.enable = true;
   apps.telegram.enable = true;
-  apps.anydesk.enable = false;
+  apps.anydesk.enable = true;
 
   apps.teamspeak.enable = false;
   apps.surfshark.enable = true;
