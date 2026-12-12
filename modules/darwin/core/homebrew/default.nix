@@ -14,6 +14,7 @@ let
   cfg = config.darwin.core.homebrew;
   brewPrefix = if pkgs.stdenv.hostPlatform.isAarch64 then "/opt/homebrew" else "/usr/local";
   brew = "${brewPrefix}/bin/brew";
+  trustedTaps = map (tap: lib.toLower tap.name) (lib.filter (tap: tap.trusted) config.homebrew.taps);
 
   # Homebrew quits and reopens running cask apps during upgrades. For apps a
   # launchd KeepAlive agent supervises, that reopen starts a second instance,
@@ -102,15 +103,11 @@ in
           env HOMEBREW_NO_AUTO_UPDATE=1 \
           bash -c '
             if brew help trust >/dev/null 2>&1; then
-              for tap in \
-                beeper/tap \
-                felixkratz/formulae \
-                nikitabobko/tap
-              do
+              for tap in "$@"; do
                 brew trust "$tap" >/dev/null 2>&1 || true
               done
             fi
-          '
+          ' trust-taps ${lib.escapeShellArgs trustedTaps}
       fi
     '';
   };

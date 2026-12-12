@@ -17,6 +17,8 @@ let
       health_aerospace=${lib.boolToString config.darwin.apps.aerospace.enable}
       health_keepingyouawake=${lib.boolToString config.darwin.apps.keepingyouawake.enable}
       health_stats=${lib.boolToString config.darwin.apps.stats.enable}
+      health_hex=${lib.boolToString config.apps.hex.enable}
+      health_jq=${lib.getExe pkgs.jq}
       health_macshot=${lib.boolToString config.apps.screenshot-tools.enable}
       health_brave=${lib.boolToString config.apps.brave.enable}
       health_vicinae=${lib.boolToString config.apps.vicinae.enable}

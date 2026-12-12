@@ -104,6 +104,20 @@ else
   check_absent_agent org.nix-community.home.stats Stats Stats
 fi
 
+if "$health_hex"; then
+  hex=/Applications/Hex.app/Contents/MacOS/hex
+  if [ ! -x "$hex" ]; then
+    fail "Hex is missing"
+  elif ! hex_status="$("$hex" status --json 2>/dev/null)"; then
+    warn "Hex is not responding. Open Hex to finish setup"
+  elif printf '%s' "$hex_status" | "$health_jq" -e '.listener.running and .permissions.ready and .model.installed' >/dev/null; then
+    ok "Hex is ready for dictation"
+  else
+    warn "Hex is waiting for setup. Check permissions and the speech model in Hex"
+  fi
+  check_absent_agent com.user.handy Handy handy
+fi
+
 if "$health_macshot"; then
   if [ -x /Applications/macshot.app/Contents/MacOS/macshot ] && [ -x "$HOME/.local/libexec/macshot-launch" ]; then
     ok "Macshot and its launch-safe screenshot command are installed"

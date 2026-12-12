@@ -57,7 +57,7 @@ in
       apps.syncthing.enable = lib.mkDefault true;
       apps.typst.enable = lib.mkDefault true;
       apps.ngrok.enable = lib.mkDefault true;
-      apps.handy.enable = lib.mkDefault isDarwin;
+      apps.hex.enable = lib.mkDefault isDarwin;
       apps.vicinae.enable = lib.mkDefault true;
       apps.android-device.enable = lib.mkDefault true;
       apps.apod-wallpaper.enable = lib.mkDefault true;
