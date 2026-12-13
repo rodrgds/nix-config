@@ -24,25 +24,26 @@ Only these leave the NAS:
 
 - Markdown notes under `site/` whose frontmatter has `publish: true` (YAML
   `true`; `"true"`, `yes` or a missing key do not publish).
-- Files under `site/assets/` that a published note references through an
-  Obsidian embed or link (`![[file]]`, `![[file|300]]`, `[[file]]`) or a
-  Markdown link (`![](../assets/file)`, `[x](</site/assets/a b.pdf>)`). Allowed
-  types: png, jpg, jpeg, gif, webp, avif, pdf, mp3, m4a, ogg, mp4, webm. SVG is
-  excluded because it can carry script.
-- `site/assets/assets.json`, the asset metadata sidecar, filtered to the
-  exported assets. It must be a JSON object keyed by path relative to
-  `site/assets/`, or a list of objects with a `file` (or `path`) field. Any
-  other shape is not exported.
+- Files directly in `site/assets/` that the media index
+  `site/assets/media.json` lists (`{"version": 1, "files": [{"id": 12,
+  "file": "x.png", ...}]}`, specified in `docs/vault-content.md` in the website
+  repository). Listing a file is what makes it public: it covers logos, dark
+  variants and covers that no note embeds directly. Unlisted files stay on the
+  NAS. Allowed types: png, jpg, jpeg, gif, webp, avif, svg, pdf, mp3, m4a, ogg,
+  mp4, webm, woff, woff2. SVGs are site logos authored by the vault owner; the
+  site serves media, so it is the place to sandbox them.
+- `site/assets/media.json` itself, limited to the entries whose files were
+  exported. Any other shape exports no assets.
 
-The publisher never follows symlinks, skips hidden files, ignores references
-that resolve outside `site/assets/`, and skips (and logs) a note whose
+The publisher never follows symlinks, skips hidden files, ignores index entries
+that name a folder or a path outside `site/assets/`, and skips (and logs) a note whose
 frontmatter it cannot parse or that sets `publish` twice. It refuses to push
 an export with no published note, so a half-synced mirror cannot blank the
 site; pass `--allow-empty` to unpublish everything deliberately.
 
 The receiver applies the same policy again on the VPS, since anything in
 `incoming/` is untrusted: only `site/**.md`, allowed asset types under
-`site/assets/` and the sidecar; per-file limits (1 MiB notes and sidecar,
+`site/assets/` and the media index; per-file limits (1 MiB notes and index,
 50 MiB assets), 5000 files, 1 GiB total; no symlinks, special files or hidden
 names; and the tree must match the manifest exactly, digest for digest. A
 rejected snapshot leaves `current` untouched and fails the unit, which alerts

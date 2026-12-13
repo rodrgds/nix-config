@@ -30,11 +30,11 @@ import urllib.request
 KEEP = 5
 SITE = 'site'
 ASSETS = 'site/assets'
-SIDECAR = 'site/assets/assets.json'
+SIDECAR = 'site/assets/media.json'
 # Keep these in step with the NAS publisher (tests assert they match).
 ASSET_EXTENSIONS = frozenset({
-    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
-    '.pdf', '.mp3', '.m4a', '.ogg', '.mp4', '.webm',
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg',
+    '.pdf', '.mp3', '.m4a', '.ogg', '.mp4', '.webm', '.woff', '.woff2',
 })
 MAX_NOTE_BYTES = 1024 * 1024
 MAX_ASSET_BYTES = 50 * 1024 * 1024

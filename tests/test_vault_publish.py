@@ -86,37 +86,45 @@ class Publisher(unittest.TestCase):
         for name in ('unclosed', 'garbage', 'twice'):
             self.assertIn('site/%s.md: skipped, unparsable frontmatter' % name, self.log)
 
-    def test_only_referenced_assets_are_exported(self):
-        self.vault.write('site/posts/hello.md', note(body=(
-            '![[photo.jpg]] ![[sized.png|300]] ![](../assets/diagrams/flow.webp)\n'
-            '[download](</site/assets/My Paper.pdf>) ![remote](https://example.com/x.png)\n')))
-        self.vault.write('site/posts/draft.md', note('false', '![[draft-only.png]]'))
-        for name in ('photo.jpg', 'sized.png', 'diagrams/flow.webp', 'My Paper.pdf',
-                     'draft-only.png', 'private.png', 'notes.txt'):
-            self.vault.write('site/assets/' + name, b'data ' + name.encode())
-        self.assertEqual(set(self.export()), {
-            'site/posts/hello.md', 'site/assets/photo.jpg', 'site/assets/sized.png',
-            'site/assets/diagrams/flow.webp', 'site/assets/My Paper.pdf'})
+    def media(self, *files):
+        self.vault.write('site/assets/media.json', json.dumps({
+            'version': 1,
+            'files': [{'id': i + 1, 'file': name, 'alt': name} for i, name in enumerate(files)],
+        }))
 
-    def test_references_cannot_escape_the_assets_folder(self):
+    def test_only_assets_listed_in_the_media_index_are_exported(self):
+        self.vault.write('site/posts/hello.md', note(body='![[photo.jpg]] ![[private.png]]'))
+        for name in ('photo.jpg', 'logo.svg', 'font.woff2', 'private.png'):
+            self.vault.write('site/assets/' + name, b'data ' + name.encode())
+        self.vault.write('private/elsewhere.png', b'private')
+        self.media('photo.jpg', 'logo.svg', 'font.woff2')
+        export = self.export()
+        self.assertEqual(set(export), {
+            'site/posts/hello.md', 'site/assets/media.json', 'site/assets/photo.jpg',
+            'site/assets/logo.svg', 'site/assets/font.woff2'})
+
+    def test_media_index_entries_cannot_escape_the_assets_folder(self):
         self.vault.write('private/scan.png', b'private')
         self.vault.write('site/scan.png', b'beside notes, not an asset')
+        self.vault.write('site/assets/sub/deep.png', b'nested')
         self.vault.write('site/assets/ok.png', b'ok')
-        self.vault.write('site/posts/hello.md', note(body=(
-            '![](../../private/scan.png) ![[../../private/scan.png]] ![[private/scan.png]]\n'
-            '![](../../../../etc/passwd) ![[scan.png]] ![](%2e%2e/%2e%2e/private/scan.png)\n'
-            '![](../assets/../../private/scan.png) ![[ok.png]]\n')))
-        self.assertEqual(set(self.export()), {'site/posts/hello.md', 'site/assets/ok.png'})
+        self.media('../../private/scan.png', '../scan.png', 'sub/deep.png', '..', 'ok.png')
+        export = self.export()
+        self.assertEqual(set(export), {'site/assets/media.json', 'site/assets/ok.png'})
+        self.assertEqual([f['file'] for f in json.loads(export['site/assets/media.json'])['files']],
+                         ['ok.png'])
 
     def test_symlinks_are_never_followed(self):
         secret = self.vault.write('private/secret.md', note('true', 'secret'))
         picture = self.vault.write('private/secret.png', b'secret')
-        self.vault.write('site/posts/hello.md', note(body='![[linked.png]] ![[real.png]]'))
+        self.vault.write('site/posts/hello.md', note())
         self.vault.write('site/assets/real.png', b'real')
         (self.vault.root / 'site/posts/linked.md').symlink_to(secret)
         (self.vault.root / 'site/assets/linked.png').symlink_to(picture)
         (self.vault.root / 'site/private').symlink_to(self.vault.root / 'private')
-        self.assertEqual(set(self.export()), {'site/posts/hello.md', 'site/assets/real.png'})
+        self.media('linked.png', 'real.png')
+        self.assertEqual(set(self.export()), {
+            'site/posts/hello.md', 'site/assets/media.json', 'site/assets/real.png'})
         self.assertIn('skip symlink site/posts/linked.md', self.log)
 
     def test_symlinked_site_folder_exports_nothing(self):
@@ -127,26 +135,29 @@ class Publisher(unittest.TestCase):
     def test_hidden_and_disallowed_files_are_ignored(self):
         self.vault.write('site/.obsidian/workspace.md', note())
         self.vault.write('site/.hidden.md', note())
-        self.vault.write('site/posts/hello.md', note(body='![[run.sh]] ![[page.html]] ![[x.svg]]'))
-        for name in ('run.sh', 'page.html', 'x.svg'):
+        self.vault.write('site/posts/hello.md', note())
+        for name in ('run.sh', 'page.html', 'noextension'):
             self.vault.write('site/assets/' + name, b'x')
-        self.assertEqual(set(self.export()), {'site/posts/hello.md'})
-
-    def test_sidecar_keeps_only_exported_assets(self):
-        self.vault.write('site/posts/hello.md', note(body='![[a.png]]'))
-        self.vault.write('site/assets/a.png', b'a')
-        self.vault.write('site/assets/private.png', b'p')
-        self.vault.write('site/assets/assets.json', json.dumps(
-            {'a.png': {'alt': 'A'}, 'private.png': {'alt': 'Where I live'}}))
+        self.media('run.sh', 'page.html', 'noextension')
         export = self.export()
-        self.assertEqual(json.loads(export['site/assets/assets.json']), {'a.png': {'alt': 'A'}})
+        self.assertEqual(set(export), {'site/posts/hello.md', 'site/assets/media.json'})
+        self.assertEqual(json.loads(export['site/assets/media.json'])['files'], [])
 
-    def test_unrecognized_sidecar_is_not_exported(self):
-        self.vault.write('site/posts/hello.md', note(body='![[a.png]]'))
+    def test_media_index_keeps_other_fields_and_drops_unexported_entries(self):
         self.vault.write('site/assets/a.png', b'a')
-        self.vault.write('site/assets/assets.json', '"private.png has my address"')
-        self.assertNotIn('site/assets/assets.json', self.export())
-        self.assertIn('assets.json: skipped', self.log)
+        self.vault.write('site/assets/media.json', json.dumps({'version': 1, 'files': [
+            {'id': 1, 'file': 'a.png', 'alt': 'A', 'folder': 'Logos'},
+            {'id': 2, 'file': 'gone.png', 'alt': 'Where I live'}]}))
+        index = json.loads(self.export()['site/assets/media.json'])
+        self.assertEqual(index, {'version': 1, 'files': [
+            {'id': 1, 'file': 'a.png', 'alt': 'A', 'folder': 'Logos'}]})
+
+    def test_unrecognized_media_index_exports_no_assets(self):
+        self.vault.write('site/posts/hello.md', note())
+        self.vault.write('site/assets/a.png', b'a')
+        self.vault.write('site/assets/media.json', '"private.png has my address"')
+        self.assertEqual(set(self.export()), {'site/posts/hello.md'})
+        self.assertIn('media.json: not exported', self.log)
 
 
 class Receiver(unittest.TestCase):
@@ -221,7 +232,7 @@ class Receiver(unittest.TestCase):
         self.assertRejected({'site/a.md': b'a', 'site/b.md': b'b'}, listing)
 
     def test_rejects_paths_outside_the_policy(self):
-        for path in ('notes/a.md', 'site/../a.md', 'site/a.html', 'site/assets/x.svg',
+        for path in ('notes/a.md', 'site/../a.md', 'site/a.html', 'site/assets/x.html',
                      'site/assets/run.sh', 'site/.hidden.md', 'site/data.json', '/site/a.md'):
             with self.subTest(path=path):
                 listing = json.dumps({'version': 1, 'files': [{
@@ -234,7 +245,7 @@ class Receiver(unittest.TestCase):
 
     def test_rejects_invalid_utf8_notes_and_sidecar(self):
         self.assertRejected({'site/a.md': b'\xff\xfe'})
-        self.assertRejected({'site/assets/assets.json': b'{broken'})
+        self.assertRejected({'site/assets/media.json': b'{broken'})
 
     def test_keeps_a_bounded_history(self):
         for index in range(5):
@@ -309,12 +320,15 @@ class EndToEnd(unittest.TestCase):
     def test_publish_receive_and_refresh(self):
         self.vault.write('site/hello.md', note(body='![[a.png]]'))
         self.vault.write('site/assets/a.png', b'a')
+        self.vault.write('site/assets/media.json', json.dumps(
+            {'version': 1, 'files': [{'id': 1, 'file': 'a.png'}]}))
         self.vault.write('diary/today.md', note())
         self.assertEqual(self.publish(), 'pushed')
         self.assertEqual(self.receive(), 0)
         published = sorted(str(p.relative_to(self.root / 'current'))
                            for p in (self.root / 'current').rglob('*') if p.is_file())
-        self.assertEqual(published, ['manifest.json', 'site/assets/a.png', 'site/hello.md'])
+        self.assertEqual(published, ['manifest.json', 'site/assets/a.png',
+                                     'site/assets/media.json', 'site/hello.md'])
         self.assertEqual(self.requests, [('/api/refresh', 'Bearer s3cret')])
 
         self.assertEqual(self.publish(), 'unchanged')
