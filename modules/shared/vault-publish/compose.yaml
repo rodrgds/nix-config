@@ -1,0 +1,40 @@
+# Synology Container Manager project: /volume1/docker/obsidian-livesync
+# Mirrors the 2ndbrain vault from CouchDB into ./vault with the Self-hosted
+# LiveSync CLI daemon. See README.md for installation and the NAS user.
+name: obsidian-livesync
+
+services:
+  livesync:
+    # 1.0.54 matches the plugin the workstations bootstrap
+    # (modules/apps/obsidian). Update both together.
+    image: ghcr.io/vrtmrz/livesync-cli:1.0.54-cli@sha256:8f4f4530abfea55690d59e6a558c5149a08d449b0bbde36431fa33cc4408af76
+    # The image's entrypoint prepends the database path (/data).
+    command: ["--settings", "/config/settings.json", "--vault", "/vault", "daemon"]
+    restart: unless-stopped
+    # The dedicated DSM user that owns this project folder (.env).
+    user: "${VAULT_SYNC_UID:?set in .env}:${VAULT_SYNC_GID:?set in .env}"
+    # Host networking reaches CouchDB at the same address the workstations
+    # use; see README.md if the tailnet name does not resolve on the NAS.
+    network_mode: host
+    environment:
+      HOME: /data
+      LIVESYNC_DB_PATH: /data
+    volumes:
+      - ./db:/data
+      - ./vault:/vault
+      # Holds the nas-mirror CouchDB password; never committed.
+      - ./secrets/settings.json:/config/settings.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

@@ -386,6 +386,18 @@
               python3 -m unittest discover -s tests -p 'test_nas*.py' -v
               touch "$out"
             '';
+        vault-publish-contracts =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in
+          pkgs.runCommand "check-vault-publish-contracts" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            mkdir -p modules/shared tests
+            cp -R ${./modules/shared/vault-publish} modules/shared/vault-publish
+            cp ${./tests/test_vault_publish.py} tests/test_vault_publish.py
+            export PYTHONDONTWRITEBYTECODE=1
+            python3 -m unittest discover -s tests -p 'test_vault*.py' -v
+            touch "$out"
+          '';
         claude-configuration =
           nixpkgs.legacyPackages.x86_64-linux.runCommand "check-claude-configuration"
             {
