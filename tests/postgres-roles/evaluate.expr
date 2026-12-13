@@ -1,7 +1,10 @@
 # Declarative data only. No secret decryption or image realization.
 let
   flake = builtins.getFlake (toString ../..);
-  config = flake.nixosConfigurations.rgo-vps.config;
+  fixture = flake.nixosConfigurations.rgo-vps.extendModules {
+    modules = [ { vps.shlink.enable = lib.mkForce true; } ];
+  };
+  inherit (fixture) config;
   inherit (flake.inputs.nixpkgs) lib;
   services = [
     "montra"

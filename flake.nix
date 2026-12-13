@@ -324,8 +324,7 @@
               builtins.toJSON {
                 caddy =
                   self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."cool.rgo.pt".extraConfig;
-                cms =
-                  self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."cms.rgo.pt".extraConfig;
+                cms = self.nixosConfigurations.rgo-vps.config.services.caddy.virtualHosts."cms.rgo.pt".extraConfig;
               }
             );
           in
@@ -346,8 +345,12 @@
         shlink-private-redis =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            # Exercise the optional service even when production has retired it.
+            fixture = self.nixosConfigurations.rgo-vps.extendModules {
+              modules = [ { vps.shlink.enable = linuxLib.mkForce true; } ];
+            };
             command = pkgs.writeText "shlink-redis-command.json" (
-              builtins.toJSON self.nixosConfigurations.rgo-vps.config.virtualisation.oci-containers.containers.shlink-redis.cmd
+              builtins.toJSON fixture.config.virtualisation.oci-containers.containers.shlink-redis.cmd
             );
           in
           pkgs.runCommand "check-shlink-private-redis"
