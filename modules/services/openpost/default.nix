@@ -464,6 +464,8 @@ in
     ++ lib.optionals isCloud [
       "d /var/lib/openpost/postgres 0700 70 70 -"
       "d /var/backup/openpost 0700 root root -"
+      "d /var/lib/openpost/country 0755 root root -"
+      "f /var/lib/openpost/country/web.env 0644 root root -"
     ]
     ++ lib.optionals (!isCloud) [
       "d /var/lib/openpost/data 0750 ${toString openpostHostUid} ${toString openpostHostGid} -"
@@ -492,11 +494,18 @@ in
       ];
 
       environment = openpostApplicationEnvironment;
-      environmentFiles = openpostApplicationEnvironmentFiles;
+      environmentFiles =
+        openpostApplicationEnvironmentFiles ++ lib.optional isCloud "/var/lib/openpost/country/web.env";
 
-      volumes = lib.optionals (!isCloud) [
-        "/var/lib/openpost/data:/data"
-      ];
+      volumes =
+        if isCloud then
+          [
+            "/var/lib/openpost/country:/opt/openpost-country:ro"
+          ]
+        else
+          [
+            "/var/lib/openpost/data:/data"
+          ];
 
       dependsOn = lib.optionals isCloud [ "openpost-postgres" ];
 
@@ -736,6 +745,50 @@ in
         EnvironmentFile = config.sops.templates.openpost-postgres-env.path;
         UMask = "0077";
         ExecStart = databaseRoles;
+      };
+    };
+
+    # Public PDDL country data from sapics/ip-location-db. No visitor IPs leave
+    # OpenPost. The running process keeps its mmap until the next deployment.
+    # An empty web.env on a new host keeps redirects working even offline.
+    systemd.services.openpost-country = lib.mkIf isCloud {
+      description = "Refresh the OpenPost IP country database";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      before = [ "podman-openpost.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        WorkingDirectory = "/var/lib/openpost/country";
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        ReadWritePaths = [ "/var/lib/openpost/country" ];
+        TimeoutStartSec = 100;
+      };
+      script = ''
+        set -eu
+        trap 'rm -f country.tmp web.env.tmp' EXIT
+        ${pkgs.curl}/bin/curl --proto '=https' --fail --location --silent --show-error \
+          --max-time 80 --max-filesize 33554432 --output country.tmp \
+          https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb
+        for ip in 8.8.8.8 2001:4860:4860::8888; do
+          ${pkgs.libmaxminddb}/bin/mmdblookup --file country.tmp --ip "$ip" country iso_code \
+            | ${pkgs.gnugrep}/bin/grep -Eq '"[A-Z]{2}"'
+        done
+        chmod 0644 country.tmp
+        mv -f country.tmp country.mmdb
+        echo 'OPENPOST_LINK_COUNTRY_DB=/opt/openpost-country/country.mmdb' > web.env.tmp
+        mv -f web.env.tmp web.env
+      '';
+    };
+    systemd.timers.openpost-country = lib.mkIf isCloud {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "weekly";
+        OnActiveSec = "1min";
+        Persistent = true;
+        RandomizedDelaySec = "30s";
       };
     };
 
