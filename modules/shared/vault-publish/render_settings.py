@@ -6,7 +6,7 @@ and the vault's shared document ID key, read from files, into a 0600 settings
 file. Mirrors what modules/apps/obsidian does for workstations.
 
   python3 -I render_settings.py --password-file PASSWORD --id-key-file ID_KEY \\
-      [--couchdb-uri URI] --out /volume1/docker/obsidian-livesync/secrets/settings.json
+      [--couchdb-uri URI] --out /volume1/docker/vault-mirror/secrets/settings.json
 """
 import argparse
 import json

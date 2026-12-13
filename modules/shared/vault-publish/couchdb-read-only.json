@@ -1,0 +1,5 @@
+{
+  "_id": "_design/nas-mirror-read-only",
+  "language": "javascript",
+  "validate_doc_update": "function (newDoc, oldDoc, userCtx) { if (userCtx.name === 'nas-mirror') { throw({forbidden: 'nas-mirror may only read secondbrain'}); } }"
+}

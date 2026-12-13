@@ -1,7 +1,9 @@
-# Synology Container Manager project: /volume1/docker/obsidian-livesync
+# Synology Container Manager project: /volume1/docker/vault-mirror
 # Mirrors the 2ndbrain vault from CouchDB into ./vault with the Self-hosted
 # LiveSync CLI daemon. See README.md for installation and the NAS user.
-name: obsidian-livesync
+# CouchDB itself is the separate `obsidian-livesync` project; never reuse
+# that folder or project name here.
+name: vault-mirror
 
 services:
   livesync:
@@ -11,7 +13,7 @@ services:
     # The image's entrypoint prepends the database path (/data).
     command: ["--settings", "/config/settings.json", "--vault", "/vault", "daemon"]
     restart: unless-stopped
-    # The dedicated DSM user that owns this project folder (.env).
+    # The dedicated DSM user and group that own this project folder (.env).
     user: "${VAULT_SYNC_UID:?set in .env}:${VAULT_SYNC_GID:?set in .env}"
     # Host networking reaches CouchDB at the same address the workstations
     # use; see README.md if the tailnet name does not resolve on the NAS.
