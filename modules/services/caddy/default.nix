@@ -12,30 +12,75 @@ let
 
   # Only forward redirect and verification paths. A rollback to a version
   # without link support must never expose the app under a customer's host.
-  linkProxy = ''
-    log_skip
-    @link {
-      method GET HEAD
-      path_regexp ^/([A-Za-z0-9][A-Za-z0-9_-]{0,99}|[.]well-known/openpost-link/[A-Za-z0-9-]+)$
+  linkBackend = "127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)}";
+  linkHeaders = ''
+    header_up -Authorization
+    header_up -Cookie
+    header_down -Set-Cookie
+  '';
+  linkResponse = ''
+    @redirectReply header X-Robots-Tag noindex
+    handle_response @redirectReply {
+      copy_response
     }
-    handle @link {
-      reverse_proxy 127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)} {
-        header_up -Authorization
-        header_up -Cookie
-        header_down -Set-Cookie
-        @redirectReply header X-Robots-Tag noindex
-        handle_response @redirectReply {
-          copy_response
-        }
-        handle_response {
-          respond 404
-        }
-      }
-    }
-    handle {
+    handle_response {
       respond 404
     }
   '';
+
+  # Shlink forwarded campaign parameters. Preserve those on the two legacy
+  # hosts without letting visitors replace destination IDs or referral codes.
+  legacyQuery = ''
+    header_down Location "^([^?#]+[?][^#]*)(#.*)?$" "$1{extraQuery}$2"
+    header_down Location "^([^?#]+)(#.*)?$" "$1{firstQuery}$2"
+  '';
+  # Shlink also resolved its default slugs on ref.rgo.pt. Try these aliases
+  # only on a miss, so an explicit new link on ref.rgo.pt takes precedence.
+  legacyAliases = ''
+    @missing status 404
+    handle_response @missing {
+      @alias path /leetcode /kick /komoot /hevy /devto /nostr /linkedin /music /movies /paypal /github /x /mastodon /youtube /appointments /instagram /donate /twitch /threads /bluesky /form-clutch /openpost /turnos /enf /float /about
+      reverse_proxy @alias ${linkBackend} {
+        header_up Host url.rgo.pt
+        ${linkHeaders}
+        ${legacyQuery}
+        ${linkResponse}
+      }
+      respond 404
+    }
+  '';
+  mkLinkProxy =
+    {
+      legacy ? false,
+      aliases ? false,
+    }:
+    ''
+      log_skip
+      ${lib.optionalString legacy ''
+        header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        header X-Content-Type-Options nosniff
+        map {query} {firstQuery} {extraQuery} {
+          ~^(?i)((utm_[a-z0-9_]+|fbclid|gclid|msclkid|ttclid|src|source|campaign|amp%3butm_campaign)=[^&$#]*&?)+$ ?{query} &{query}
+          default "" ""
+        }
+      ''}
+      @link {
+        method GET HEAD
+        path_regexp ^/([A-Za-z0-9][A-Za-z0-9_-]{0,99}|[.]well-known/openpost-link/[A-Za-z0-9-]+)$
+      }
+      handle @link {
+        reverse_proxy ${linkBackend} {
+          ${linkHeaders}
+          ${lib.optionalString legacy legacyQuery}
+          ${lib.optionalString aliases legacyAliases}
+          ${linkResponse}
+        }
+      }
+      handle {
+        respond 404
+      }
+    '';
+  linkProxy = mkLinkProxy { };
 
   staticVirtualHosts = {
     "link.openpo.st".extraConfig = linkProxy;
@@ -190,29 +235,10 @@ let
       '';
     };
 
-    # Shlink - URL shortener (short links)
-    "url.rgo.pt" = {
-      extraConfig = ''
-        reverse_proxy localhost:${toString (cfg.internalPorts."url.rgo.pt" or 8087)}
-
-        header {
-          Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-          X-Content-Type-Options "nosniff"
-          X-Robots-Tag "noindex, nofollow"
-        }
-      '';
-    };
-
-    "ref.rgo.pt" = {
-      extraConfig = ''
-        reverse_proxy localhost:${toString (cfg.internalPorts."ref.rgo.pt" or 8087)}
-
-        header {
-          Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-          X-Content-Type-Options "nosniff"
-          X-Robots-Tag "noindex, nofollow"
-        }
-      '';
+    "url.rgo.pt".extraConfig = mkLinkProxy { legacy = true; };
+    "ref.rgo.pt".extraConfig = mkLinkProxy {
+      legacy = true;
+      aliases = true;
     };
 
     # Shlink Web Client - admin UI
@@ -269,8 +295,8 @@ let
     "links.openpo.st" = "openpost";
     "https://" = "openpost";
     "trndb.rgo.pt" = "trndb";
-    "url.rgo.pt" = "url.rgo.pt";
-    "ref.rgo.pt" = "ref.rgo.pt";
+    "url.rgo.pt" = "openpost";
+    "ref.rgo.pt" = "openpost";
     "shlink-admin.rgo.pt" = "shlink-admin.rgo.pt";
   };
   activeStaticVirtualHosts = lib.filterAttrs (
