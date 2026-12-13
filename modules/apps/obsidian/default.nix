@@ -3,17 +3,83 @@
   config,
   pkgs,
   username,
-  system,
   constants,
   ...
 }:
 let
   cfg = config.apps.obsidian;
-  inherit (constants) isDarwin isLinux;
+  liveSyncCfg = cfg.liveSync;
+  inherit (constants) homeDir isDarwin isLinux;
+
+  obsidianConfigDir =
+    if isDarwin then
+      "${homeDir}/Library/Application Support/obsidian"
+    else
+      "${homeDir}/.config/obsidian";
+
+  # Self-hosted LiveSync release used to bootstrap a vault. Obsidian's own
+  # plugin updater owns later updates, so these files are copied, not linked.
+  liveSyncVersion = "1.0.54";
+  liveSyncAsset =
+    name: hash:
+    pkgs.fetchurl {
+      url = "https://github.com/vrtmrz/obsidian-livesync/releases/download/${liveSyncVersion}/${name}";
+      inherit hash;
+    };
+  liveSyncPlugin = pkgs.linkFarm "obsidian-livesync-${liveSyncVersion}" {
+    "main.js" = liveSyncAsset "main.js" "sha256-RPk8L4f5A8Hl+e1t4kAY/QWbdzKTiePIrpbFI2ySJhQ=";
+    "manifest.json" =
+      liveSyncAsset "manifest.json" "sha256-9RcFE5IPHGPUNUC77tpD101ghCfjGPwBJjaxWGssYBM=";
+    "styles.css" = liveSyncAsset "styles.css" "sha256-6Pm1iBxPAEinMkW6hnnVxP2X67GCyr40XXWwbjP2jtQ=";
+  };
+
+  couchHost = "rgo-nas.long-barometric.ts.net:8443";
+  couchDatabase = "secondbrain";
+  couchUser = "livesync";
+  remoteId = "rgo-nas-couchdb";
+
+  # Non-default values that LiveSync's own CouchDB Setup URI generator
+  # (utils/setup/generate_setup_uri.ts, commonlib 0.9.1) produces, minus
+  # end-to-end encryption, which this vault does not use. The plugin merges
+  # missing keys from its defaults. The CouchDB password and the document ID
+  # key, which every device must share, are added from sops at activation.
+  liveSyncSettings = pkgs.writeText "obsidian-livesync-settings.json" (
+    builtins.toJSON {
+      couchDB_URI = "https://${couchHost}";
+      couchDB_USER = couchUser;
+      couchDB_DBNAME = couchDatabase;
+      syncOnStart = true;
+      periodicReplication = true;
+      syncOnFileOpen = true;
+      syncAfterMerge = true;
+      batchSave = true;
+      encryptInternalMetadata = true;
+      idDerivationVersion = 1;
+      pathNormalizationVersion = 1;
+      concurrencyOfReadChunksOnline = 30;
+      minimumIntervalOfReadChunksOnline = 25;
+      usePluginSyncV2 = true;
+      handleFilenameCaseSensitive = false;
+      activeConfigurationId = remoteId;
+      isConfigured = true;
+    }
+  );
 in
 {
   options.apps.obsidian = {
     enable = lib.mkEnableOption "Enable Obsidian";
+
+    liveSync = {
+      enable = lib.mkEnableOption "a Self-hosted LiveSync vault backed by the rgo-nas CouchDB";
+      vaultPath = lib.mkOption {
+        type = lib.types.str;
+        default = "${homeDir}/2ndbrain";
+        description = ''
+          Vault seeded with LiveSync. Keep it outside Syncthing folders: two
+          sync engines on one folder corrupt or duplicate notes.
+        '';
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -25,6 +91,113 @@ in
       # Darwin: Install via Homebrew cask
       (lib.optionalAttrs isDarwin {
         homebrew.casks = [ "obsidian" ];
+      })
+
+      (lib.mkIf liveSyncCfg.enable {
+        home-manager.users.${username} =
+          { config, lib, ... }:
+          let
+            secrets = config.sops.secrets;
+          in
+          {
+            sops.secrets = {
+              obsidian_livesync_couchdb_password = { };
+              obsidian_livesync_id_key = { };
+            };
+
+            # Seeds the vault once and leaves later state to Obsidian and the
+            # plugin: plugin files and data.json are written only when absent,
+            # so in-app updates and setting changes survive rebuilds. Delete
+            # data.json to re-seed it from sops. Secrets reach jq through
+            # --rawfile, never the Nix store or process arguments.
+            home.activation.obsidianLiveSync =
+              lib.hm.dag.entryAfter
+                [
+                  "writeBoundary"
+                  "sops-nix"
+                ]
+                ''
+                  vault=${lib.escapeShellArg liveSyncCfg.vaultPath}
+                  pluginDir="$vault/.obsidian/plugins/obsidian-livesync"
+                  jq=${pkgs.jq}/bin/jq
+                  ${pkgs.coreutils}/bin/mkdir -p "$pluginDir"
+
+                  if [ ! -f "$pluginDir/main.js" ]; then
+                    for file in main.js manifest.json styles.css; do
+                      ${pkgs.coreutils}/bin/install -m 0644 ${liveSyncPlugin}/$file "$pluginDir/$file"
+                    done
+                  fi
+
+                  plugins="$vault/.obsidian/community-plugins.json"
+                  if [ ! -f "$plugins" ] || ! "$jq" -e 'type == "array"' "$plugins" >/dev/null 2>&1; then
+                    echo '[]' > "$plugins"
+                  fi
+                  if ! "$jq" -e 'any(.[]; . == "obsidian-livesync")' "$plugins" >/dev/null; then
+                    "$jq" '. + ["obsidian-livesync"]' "$plugins" > "$plugins.tmp" && mv "$plugins.tmp" "$plugins"
+                  fi
+
+                  data="$pluginDir/data.json"
+                  if [ ! -f "$data" ]; then
+                    # sops-nix decrypts asynchronously on macOS; wait for it.
+                    password=${lib.escapeShellArg secrets.obsidian_livesync_couchdb_password.path}
+                    idKey=${lib.escapeShellArg secrets.obsidian_livesync_id_key.path}
+                    for _attempt in {1..30}; do
+                      [ -r "$password" ] && [ -r "$idKey" ] && break
+                      sleep 1
+                    done
+                    if [ -r "$password" ] && [ -r "$idKey" ]; then
+                      if (
+                        umask 077
+                        "$jq" \
+                          --rawfile password "$password" \
+                          --rawfile idKey "$idKey" \
+                          --arg remoteId ${lib.escapeShellArg remoteId} \
+                          --arg host ${lib.escapeShellArg couchHost} \
+                          --arg user ${lib.escapeShellArg couchUser} \
+                          --arg db ${lib.escapeShellArg couchDatabase} '
+                            def trim: sub("\\s+$"; "");
+                            ($password | trim) as $pw
+                            | . + {
+                                couchDB_PASSWORD: $pw,
+                                idDerivationKey: ($idKey | trim),
+                                remoteConfigurations: {
+                                  ($remoteId): {
+                                    id: $remoteId,
+                                    name: "CouchDB \($host)",
+                                    uri: "sls+https://\($user | @uri):\($pw | @uri)@\($host)/?db=\($db | @uri)",
+                                    isEncrypted: false
+                                  }
+                                }
+                              }
+                          ' ${liveSyncSettings} > "$data.tmp"
+                      ); then
+                        mv "$data.tmp" "$data"
+                        echo "obsidian: seeded LiveSync settings in $vault" >&2
+                      else
+                        rm -f "$data.tmp"
+                        echo "obsidian: could not build LiveSync settings, skipping" >&2
+                      fi
+                    else
+                      echo "obsidian: LiveSync secrets were not provisioned within 30 seconds, skipping settings" >&2
+                    fi
+                  fi
+
+                  # Register the vault so it appears in Obsidian's vault switcher.
+                  # Obsidian rewrites this file while running; the next rebuild
+                  # adds the entry again if it was dropped.
+                  registry=${lib.escapeShellArg "${obsidianConfigDir}/obsidian.json"}
+                  ${pkgs.coreutils}/bin/mkdir -p "$(dirname "$registry")"
+                  if [ ! -f "$registry" ] || ! "$jq" -e '.vaults | type == "object"' "$registry" >/dev/null 2>&1; then
+                    echo '{"vaults":{}}' > "$registry"
+                  fi
+                  if ! "$jq" -e --arg path "$vault" 'any(.vaults[]; .path == $path)' "$registry" >/dev/null; then
+                    id="$(${pkgs.openssl}/bin/openssl rand -hex 8)"
+                    "$jq" --arg id "$id" --arg path "$vault" --argjson ts "$(date +%s)000" \
+                      '.vaults[$id] = { path: $path, ts: $ts }' "$registry" > "$registry.tmp" \
+                      && mv "$registry.tmp" "$registry"
+                  fi
+                '';
+          };
       })
     ]
   );

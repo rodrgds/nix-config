@@ -67,6 +67,7 @@
 
   apps.vesktop.enable = true;
   apps.obsidian.enable = true;
+  apps.obsidian.liveSync.enable = true;
   apps.screenshot-tools.enable = true;
   apps.vicu.enable = true;
   apps.wiztree.enable = true;

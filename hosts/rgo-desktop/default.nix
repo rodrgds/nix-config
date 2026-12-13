@@ -152,5 +152,6 @@
   apps.cake-wallet.enable = false;
 
   apps.obsidian.enable = true;
+  apps.obsidian.liveSync.enable = true;
   apps.qdirstat.enable = true;
 }
