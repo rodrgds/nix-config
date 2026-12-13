@@ -199,7 +199,9 @@ step says otherwise.
    P=/volume1/docker/vault-mirror
    if [ -e $P ]; then echo "$P exists: stop and check it"; else
      mkdir $P $P/db $P/vault $P/secrets $P/publisher $P/backups
-     for d in $P $P/db $P/vault $P/secrets $P/publisher $P/backups; do synoacltool -del $d; done
+     for d in $P $P/db $P/vault $P/secrets $P/publisher $P/backups; do
+       synoacltool -del $d; synoacltool -del-archive $d is_support_ACL
+     done
      chown root:vault-sync $P && chmod 0750 $P
      chown vault-sync:vault-sync $P/db $P/vault $P/secrets $P/publisher $P/backups
      chmod 2700 $P/db $P/secrets $P/backups
@@ -212,7 +214,9 @@ step says otherwise.
    ```
 
    `ls` must show no `+` after the modes, and `synoacltool -get` must report
-   no ACL.
+   "It's Linux mode". `synoacltool -del` alone fails with "Index out of range"
+   on the inherited (empty) ACL and leaves the `is_support_ACL` bit, which
+   keeps every mode at `---------`.
 
    Copy `compose.yaml`, `livesync-settings.json` and `render_settings.py` into
    `$P` (owner root, mode 0644), `known_hosts` into `$P/publisher/known_hosts`
@@ -254,10 +258,16 @@ step says otherwise.
    ```bash
    cd /volume1/docker/vault-mirror
    docker compose run --rm livesync --settings /config/settings.json --vault /vault sync
+   docker compose run --rm livesync --settings /config/settings.json --vault /vault mirror
    docker compose up -d
    docker compose logs --tail 50 livesync
    ls vault/site
    ```
+
+   `sync` only fills the daemon's database; `mirror` writes the files. If
+   `sync` stops on "Configuration Mismatch Detected", a value in
+   `livesync-settings.json` differs from the workstations' settings in
+   `modules/apps/obsidian`; align the template and re-render.
 
    Verify the read-only rule did not break the mirror: `sync` must finish
    without errors, the daemon must stay up (`docker compose ps`), and an edit

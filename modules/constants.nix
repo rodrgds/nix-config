@@ -70,9 +70,8 @@ in
     rgo-termix = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAU8WdT+rpucAPIhHEw6pmj4VGJyAIh21EFDLJ5+6HWn";
     hermes-nas = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFyn3LXPT/xfYPq7/YHH6yNjjjzTCvvKKEfxi5t68XOQ hermes@NAS";
     # rgo-nas pushes published vault content to rgo-vps with this key
-    # (modules/shared/vault-publish). Replace with the contents of
-    # /volume1/docker/obsidian-livesync/publisher/id_ed25519.pub; the receiver
-    # authorizes nothing while this placeholder stays.
-    vault-publish-nas = "PLACEHOLDER vault-publish@rgo-nas";
+    # (modules/shared/vault-publish); the private half is
+    # /volume1/docker/vault-mirror/publisher/id_ed25519 on the NAS.
+    vault-publish-nas = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAf1tFXPzETB6kmRDvE2k7K0zdegn3828SGQRqYUOvzB vault-publish@rgo-nas";
   };
 }

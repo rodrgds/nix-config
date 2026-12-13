@@ -11,6 +11,7 @@
   "concurrencyOfReadChunksOnline": 30,
   "minimumIntervalOfReadChunksOnline": 25,
   "handleFilenameCaseSensitive": false,
+  "usePluginSyncV2": true,
   "suspendFileWatching": false,
   "useIndexedDBAdapter": false,
   "activeConfigurationId": "rgo-nas-couchdb",
