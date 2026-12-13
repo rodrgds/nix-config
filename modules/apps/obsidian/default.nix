@@ -62,6 +62,19 @@ let
       concurrencyOfReadChunksOnline = 30;
       minimumIntervalOfReadChunksOnline = 25;
       usePluginSyncV2 = true;
+      # Hidden-file sync carries only the rgo-site plugin, the rgo theme and
+      # appearance.json between devices; they are built and installed from
+      # ~/dev/personal-website (bun run plugin:install). Patterns are tested
+      # against folders too, so the parent folders must match or the scan
+      # never descends into them.
+      syncInternalFiles = true;
+      syncInternalFilesTargetPatterns = lib.concatStringsSep ", " [
+        ''^\.obsidian$''
+        ''^\.obsidian\/(plugins|themes)$''
+        ''^\.obsidian\/plugins\/rgo-site(\/|$)''
+        ''^\.obsidian\/themes\/rgo(\/|$)''
+        ''^\.obsidian\/appearance\.json$''
+      ];
       handleFilenameCaseSensitive = false;
       activeConfigurationId = remoteId;
       isConfigured = true;
@@ -148,8 +161,19 @@ in
                   if [ ! -f "$plugins" ] || ! "$jq" -e 'type == "array"' "$plugins" >/dev/null 2>&1; then
                     echo '[]' > "$plugins"
                   fi
-                  if ! "$jq" -e 'any(.[]; . == "obsidian-livesync")' "$plugins" >/dev/null; then
-                    "$jq" '. + ["obsidian-livesync"]' "$plugins" > "$plugins.tmp" && mv "$plugins.tmp" "$plugins"
+                  # rgo-site arrives through LiveSync; Obsidian loads it once
+                  # its files are there.
+                  for id in obsidian-livesync rgo-site; do
+                    if ! "$jq" -e --arg id "$id" 'any(.[]; . == $id)' "$plugins" >/dev/null; then
+                      "$jq" --arg id "$id" '. + [$id]' "$plugins" > "$plugins.tmp" && mv "$plugins.tmp" "$plugins"
+                    fi
+                  done
+
+                  # Start on the rgo theme, so a fresh appearance.json does not
+                  # sync defaults over the shared one.
+                  appearance="$vault/.obsidian/appearance.json"
+                  if [ ! -f "$appearance" ]; then
+                    echo '{"cssTheme":"rgo"}' > "$appearance"
                   fi
 
                   data="$pluginDir/data.json"
