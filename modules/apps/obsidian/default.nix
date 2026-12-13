@@ -113,6 +113,15 @@ in
             # so in-app updates and setting changes survive rebuilds. Delete
             # data.json to re-seed it from sops. Secrets reach jq through
             # --rawfile, never the Nix store or process arguments.
+            # On macOS, sops-nix decrypts in a launchd agent after its
+            # activation step returns, and the previous generation's files stay
+            # readable meanwhile. Remember the generation that was live before
+            # sops-nix ran so seeding can wait for the new one instead of
+            # reading stale values.
+            home.activation.obsidianLiveSyncSecretsGeneration = lib.hm.dag.entryBefore [ "sops-nix" ] ''
+              obsidianSecretsGeneration="$(readlink ${lib.escapeShellArg config.sops.defaultSymlinkPath} 2>/dev/null || true)"
+            '';
+
             home.activation.obsidianLiveSync =
               lib.hm.dag.entryAfter
                 [
@@ -141,11 +150,20 @@ in
 
                   data="$pluginDir/data.json"
                   if [ ! -f "$data" ]; then
-                    # sops-nix decrypts asynchronously on macOS; wait for it.
                     password=${lib.escapeShellArg secrets.obsidian_livesync_couchdb_password.path}
                     idKey=${lib.escapeShellArg secrets.obsidian_livesync_id_key.path}
                     for _attempt in {1..30}; do
-                      [ -r "$password" ] && [ -r "$idKey" ] && break
+                      ${
+                        if isDarwin then
+                          ''
+                            [ "$(readlink ${lib.escapeShellArg config.sops.defaultSymlinkPath} 2>/dev/null || true)" != "''${obsidianSecretsGeneration:-}" ] \
+                              && [ -r "$password" ] && [ -r "$idKey" ] && break
+                          ''
+                        else
+                          ''
+                            [ -r "$password" ] && [ -r "$idKey" ] && break
+                          ''
+                      }
                       sleep 1
                     done
                     if [ -r "$password" ] && [ -r "$idKey" ]; then
