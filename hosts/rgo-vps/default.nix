@@ -93,10 +93,8 @@ in
   vps.umami.enable = true;
   vps.vaultwarden.enable = true;
   vps.teamspeak.enable = true;
-  vps.shlink = {
-    enable = true;
-    extraDomains = [ "ref.rgo.pt" ];
-  };
+  # Both link hosts now use OpenPost. Retain the old data for rollback.
+  vps.shlink.enable = false;
   apps.typst.enable = true;
   vps.hosting.sites = {
     personal = {
