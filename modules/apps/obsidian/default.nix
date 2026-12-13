@@ -67,6 +67,12 @@ let
       # ~/dev/personal-website (bun run plugin:install). Patterns are tested
       # against folders too, so the parent folders must match or the scan
       # never descends into them.
+      # The rgo-site plugin shows one combined sync and publish status;
+      # LiveSync's own overlay and status bar text stay hidden. Warn only if
+      # the database passes 2 GB (unset, LiveSync asks on every start).
+      showStatusOnEditor = false;
+      showStatusOnStatusbar = false;
+      notifyThresholdOfRemoteStorageSize = 2000;
       syncInternalFiles = true;
       syncInternalFilesTargetPatterns = lib.concatStringsSep ", " [
         ''^\.obsidian$''
