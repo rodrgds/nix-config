@@ -3,9 +3,11 @@
 
 Merges livesync-settings.json (reviewed, no secrets) with the CouchDB password
 and the vault's shared document ID key, read from files, into a 0600 settings
-file. Mirrors what modules/apps/obsidian does for workstations.
+file. Mirrors what modules/apps/obsidian does for workstations. LiveSync only
+accepts the ID key in its encrypted form (encryptedIdDerivationKey), which is
+the obsidian_livesync_id_key_encrypted sops secret.
 
-  python3 -I render_settings.py --password-file PASSWORD --id-key-file ID_KEY \\
+  python3 -I render_settings.py --password-file PASSWORD --id-key-file ENCRYPTED_ID_KEY \\
       [--couchdb-uri URI] --out /volume1/docker/vault-mirror/secrets/settings.json
 """
 import argparse
@@ -25,7 +27,7 @@ def render(template, password, id_key, couchdb_uri=None):
     remote = settings['activeConfigurationId']
     settings.update({
         'couchDB_PASSWORD': password,
-        'idDerivationKey': id_key,
+        'encryptedIdDerivationKey': id_key,
         'remoteConfigurations': {
             remote: {
                 'id': remote,

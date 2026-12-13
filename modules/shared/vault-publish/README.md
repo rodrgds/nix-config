@@ -165,6 +165,12 @@ step says otherwise.
    is open to every CouchDB user; fix that first. To change the design
    document later, include its current `_rev` in the `PUT`.
 
+   Add the design document only after the first device has initialised the
+   database. LiveSync writes its version document only into a database whose
+   `doc_count` is 0, and a design document counts, so on an empty database
+   the plugin fails with "Remote database is newer or corrupted". The same
+   applies after any rebuild that recreates `secondbrain`.
+
    Check that the rule holds; curl prompts for the `nas-mirror` password
    (in `~/nas-mirror-password`). Expect HTTP 403 with
    `"error":"forbidden"`, and no document created:
@@ -216,14 +222,14 @@ step says otherwise.
    Compare SHA-256 sums with the reviewed commit.
 
 4. **Settings secret.** Copy the password from step 1 and the vault's shared
-   document ID key (the `obsidian_livesync_id_key` sops secret every device
-   uses) to the NAS without leaving them elsewhere. The target folder is
+   document ID key in the encrypted form LiveSync requires (the
+   `obsidian_livesync_id_key_encrypted` sops secret every device uses) to the NAS without leaving them elsewhere. The target folder is
    writable only by `vault-sync`, so stage them in your NAS home first:
 
    ```bash
    # on a workstation, from ~/.config/home
    ssh rgo-nas 'umask 077; cat > ~/nas-mirror-password' < ~/nas-mirror-password
-   sops -d --extract '["obsidian_livesync_id_key"]' secrets/secrets.yaml \
+   sops -d --extract '["obsidian_livesync_id_key_encrypted"]' secrets/secrets.yaml \
      | ssh rgo-nas 'umask 077; cat > ~/nas-mirror-id-key'
    rm ~/nas-mirror-password
    ```

@@ -105,7 +105,11 @@ in
           {
             sops.secrets = {
               obsidian_livesync_couchdb_password = { };
-              obsidian_livesync_id_key = { };
+              # LiveSync 1.0.54 refuses a plain idDerivationKey in data.json.
+              # It stores the key encrypted with its default configuration
+              # passphrase, which is a public constant, so this ciphertext is
+              # as sensitive as the plain obsidian_livesync_id_key it came from.
+              obsidian_livesync_id_key_encrypted = { };
             };
 
             # Seeds the vault once and leaves later state to Obsidian and the
@@ -151,7 +155,7 @@ in
                   data="$pluginDir/data.json"
                   if [ ! -f "$data" ]; then
                     password=${lib.escapeShellArg secrets.obsidian_livesync_couchdb_password.path}
-                    idKey=${lib.escapeShellArg secrets.obsidian_livesync_id_key.path}
+                    idKey=${lib.escapeShellArg secrets.obsidian_livesync_id_key_encrypted.path}
                     for _attempt in {1..30}; do
                       ${
                         if isDarwin then
@@ -180,7 +184,7 @@ in
                             ($password | trim) as $pw
                             | . + {
                                 couchDB_PASSWORD: $pw,
-                                idDerivationKey: ($idKey | trim),
+                                encryptedIdDerivationKey: ($idKey | trim),
                                 remoteConfigurations: {
                                   ($remoteId): {
                                     id: $remoteId,
