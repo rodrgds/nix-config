@@ -531,11 +531,14 @@ def push(state, destination, rsync='rsync'):
         '-o', 'ConnectTimeout=20',
     ])
     # Plain options only: rrsync on the VPS vets the server-side arguments.
-    base = [rsync, '--recursive', '--times', '--delete', '-e', ssh]
+    base = [rsync, '--recursive', '--times', '-e', ssh]
     # The tree first, then the manifest that the VPS waits for.
-    subprocess.run(base + [os.path.join(state, 'export') + '/', destination + ':tree/'],
+    subprocess.run(base + ['--delete', os.path.join(state, 'export') + '/', destination + ':tree/'],
                    check=True, timeout=1800)
-    subprocess.run(base + [os.path.join(state, 'manifest.json'), destination + ':manifest.json'],
+    # Into the directory, not onto an explicit file name: the VPS's rsync 3.5
+    # cannot replace an existing file named as the destination ("could not
+    # make way for new regular file").
+    subprocess.run(base + [os.path.join(state, 'manifest.json'), destination + ':'],
                    check=True, timeout=300)
 
 
