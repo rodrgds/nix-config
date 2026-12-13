@@ -16,6 +16,7 @@ import unittest
 
 MODULE = Path(__file__).resolve().parents[1] / 'modules/shared/vault-publish'
 sys.path.insert(0, str(MODULE))
+import backup_couchdb  # noqa: E402
 import publisher  # noqa: E402
 import receiver  # noqa: E402
 
@@ -63,10 +64,11 @@ class Publisher(unittest.TestCase):
 
     def export(self):
         stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            result = publisher.build_export(str(self.vault.root))
-        self.log = stderr.getvalue()
-        return result
+        try:
+            with contextlib.redirect_stderr(stderr):
+                return publisher.build_export(str(self.vault.root))
+        finally:
+            self.log = stderr.getvalue()
 
     def test_only_published_notes_under_site_are_exported(self):
         self.vault.write('site/posts/hello.md', note('true'))
@@ -78,13 +80,82 @@ class Publisher(unittest.TestCase):
         self.vault.write('site/posts/quoted.md', note('"true"'))
         self.assertEqual(set(self.export()), {'site/posts/hello.md'})
 
-    def test_unparsable_or_ambiguous_frontmatter_is_skipped_and_logged(self):
+    def test_unparsable_frontmatter_fails_the_whole_export(self):
+        self.vault.write('site/posts/hello.md', note())
         self.vault.write('site/unclosed.md', '---\npublish: true\nbody\n')
         self.vault.write('site/garbage.md', '---\npublish: true\n{not: yaml\n---\n')
         self.vault.write('site/twice.md', '---\npublish: true\npublish: false\n---\n')
-        self.assertEqual(self.export(), {})
+        with self.assertRaises(publisher.Incomplete):
+            self.export()
         for name in ('unclosed', 'garbage', 'twice'):
-            self.assertIn('site/%s.md: skipped, unparsable frontmatter' % name, self.log)
+            self.assertIn('site/%s.md: unparsable frontmatter' % name, self.log)
+
+    def test_unreadable_note_fails_the_whole_export(self):
+        self.vault.write('site/posts/hello.md', note())
+        self.vault.write('site/posts/locked.md', note()).chmod(0)
+        with self.assertRaises(publisher.Incomplete):
+            self.export()
+        self.assertIn('site/posts/locked.md: unreadable', self.log)
+
+    def test_frontmatter_a_yaml_parser_could_read_differently_is_unparsable(self):
+        unparsable = {
+            'colon in value': 'publish: true\ntitle: Paris: a guide\n',
+            'value ending in a colon': 'publish: true\ntitle: Notes:\n',
+            'unclosed double quote': 'publish: true\ntitle: "Paris\n',
+            'unclosed single quote': "publish: true\ntitle: 'it''s\n",
+            'text after a quote': 'publish: true\ntitle: "a" b\n',
+            'flow mapping': 'publish: true\nmeta: {a: 1}\n',
+            'nested flow sequence': 'publish: true\ntags: [a, [b]]\n',
+            'unclosed flow sequence': 'publish: true\ntags: [a, b\n',
+            'mapping inside a flow sequence': 'publish: true\ntags: [a: b]\n',
+            'document end marker': 'publish: true\n...\n',
+            'duplicate key': 'publish: true\ntitle: a\ntitle: b\n',
+            'anchor': 'publish: &x true\n',
+            'tab indentation': 'publish: true\ntags:\n\t- a\n',
+            'multi-line plain scalar': 'publish: true\ntitle: a\n  b\n',
+            'mapping in a list item': 'publish: true\ntags:\n  - a: b\n',
+        }
+        for name, block in unparsable.items():
+            with self.subTest(name):
+                self.assertIsNone(publisher.frontmatter_publishes('---\n%s---\nbody\n' % block))
+        parsable = {
+            'nested list': ('publish: true\ntags:\n  - x\n  - "y: z"\n', True),
+            'flow list': ('publish: true\ntags: [a, "b c"]\n', True),
+            'block scalar': ('publish: true\nsummary: |\n  a: b\n  # text\n', True),
+            'comment': ('publish: true # live\ntitle: C# notes\n', True),
+            'quoted true': ('publish: "true"\n', False),
+            'nested mapping': ('publish: false\ncover:\n  file: a.png\n', False),
+        }
+        for name, (block, expected) in parsable.items():
+            with self.subTest(name):
+                self.assertIs(publisher.frontmatter_publishes('---\n%s---\nbody\n' % block),
+                              expected)
+
+    def test_comments_are_stripped_from_published_notes(self):
+        body = textwrap.dedent('''\
+            Intro %%private aside%% text <!-- hidden --> end.
+            %%
+            A multi-line private note.
+            %%
+            Before <!-- spans
+            lines --> after.
+            Code `%%kept%%` and ``<!-- kept -->``.
+            ```
+            %%kept in a fence%%
+            <!-- kept too -->
+            ```
+            Tail %%unclosed runs to the end
+            secret
+            ''')
+        self.vault.write('site/a.md', note(body=body))
+        published = self.export()['site/a.md'].decode()
+        self.assertTrue(published.startswith('---\ntitle: A note\npublish: true\n'))
+        for secret in ('private aside', 'hidden', 'multi-line private', 'spans', 'secret',
+                       'unclosed'):
+            self.assertNotIn(secret, published)
+        for kept in ('Intro ', ' text ', ' end.', 'Before ', ' after.', '`%%kept%%`',
+                     '``<!-- kept -->``', '%%kept in a fence%%', '<!-- kept too -->', 'Tail '):
+            self.assertIn(kept, published)
 
     def media(self, *files):
         self.vault.write('site/assets/media.json', json.dumps({
@@ -184,7 +255,7 @@ class Receiver(unittest.TestCase):
     def accept(self):
         self.stamp += datetime.timedelta(minutes=1)
         with contextlib.redirect_stderr(io.StringIO()):
-            return receiver.accept(str(self.root), keep=3, now=self.stamp)
+            return receiver.accept(str(self.root), keep=3, now=self.stamp, settle=0)
 
     def current(self):
         return os.readlink(self.root / 'current')
@@ -262,6 +333,19 @@ class Receiver(unittest.TestCase):
             self.accept()
         self.assertFalse(os.path.lexists(self.root / 'current'))
 
+    def test_a_fresh_mismatch_is_a_transfer_in_progress_and_a_stale_one_alerts(self):
+        listing = publisher.manifest({'site/a.md': b'new', 'site/b.md': b'b'})
+        self.stage({'site/a.md': b'old'}, listing)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(receiver.InProgress):
+                receiver.accept(str(self.root), settle=300)
+            self.assertEqual(receiver.main(['--root', str(self.root)]), 0,
+                             'a push still running does not fail the unit')
+            with self.assertRaises(receiver.Mismatch):
+                receiver.accept(str(self.root), settle=0)
+        self.assertFalse(os.path.lexists(self.root / 'current'))
+        self.assertEqual(list((self.root / 'snapshots').iterdir()), [])
+
     def test_policy_matches_the_publisher(self):
         for name in ('ASSET_EXTENSIONS', 'MAX_NOTE_BYTES', 'MAX_ASSET_BYTES', 'MAX_SIDECAR_BYTES',
                      'MAX_FILES', 'MAX_TOTAL_BYTES', 'SIDECAR', 'ASSETS', 'SITE'):
@@ -306,10 +390,14 @@ class EndToEnd(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def publish(self):
+    def publish(self, settle=0):
         with contextlib.redirect_stderr(io.StringIO()):
             return publisher.run(str(self.vault.root), str(self.state), 'site-content@vps',
-                                 rsync=str(self.rsync))
+                                 rsync=str(self.rsync), settle=settle)
+
+    def pushes(self):
+        calls = self.root / 'rsync-calls'
+        return len(calls.read_text().splitlines()) if calls.exists() else 0
 
     def receive(self):
         url = 'http://127.0.0.1:%d/api/refresh' % self.server.server_port
@@ -339,6 +427,100 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.publish(), 'empty', 'unpublishing everything needs --allow-empty')
         self.assertEqual(self.receive(), 0)
         self.assertEqual(len(self.requests), 1, 'nothing new, no refresh')
+
+    def test_waits_until_site_is_quiet(self):
+        self.vault.write('site/hello.md', note())
+        self.assertEqual(self.publish(settle=30), 'settling')
+        self.assertEqual(self.pushes(), 0)
+        self.assertEqual(self.publish(settle=0), 'pushed')
+
+    def test_losing_the_media_index_after_a_push_pushes_nothing(self):
+        self.vault.write('site/hello.md', note())
+        self.vault.write('site/assets/a.png', b'a')
+        self.vault.write('site/assets/media.json', json.dumps(
+            {'version': 1, 'files': [{'id': 1, 'file': 'a.png'}]}))
+        self.assertEqual(self.publish(), 'pushed')
+        self.assertEqual(self.pushes(), 2)
+        for broken in (b'{"version": 1, "fil', b'\xff', None):
+            with self.subTest(broken=broken):
+                if broken is None:
+                    (self.vault.root / 'site/assets/media.json').unlink()
+                else:
+                    self.vault.write('site/assets/media.json', broken)
+                with self.assertRaises(publisher.Incomplete):
+                    self.publish()
+                self.assertEqual(self.pushes(), 2)
+
+    def test_a_note_that_stops_parsing_after_a_push_pushes_nothing(self):
+        self.vault.write('site/hello.md', note())
+        self.vault.write('site/other.md', note())
+        self.assertEqual(self.publish(), 'pushed')
+        self.vault.write('site/other.md', '---\npublish: true\ntitle: half: written\n')
+        with self.assertRaises(publisher.Incomplete):
+            self.publish()
+        self.assertEqual(self.pushes(), 2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(publisher.main([
+                '--vault', str(self.vault.root), '--state', str(self.state), '--settle', '0',
+                '--dry-run']), 1)
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.dumps = self.base / 'backups'
+        self.dumps.mkdir()
+        self.response = (200, {'total_rows': 1, 'rows': [
+            {'id': 'a', 'doc': {'_id': 'a', '_rev': '1-x', 'data': 'note'}}]})
+        self.requests = []
+        test = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                test.requests.append((self.path, self.headers.get('Authorization')))
+                status, body = test.response
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.settings = self.base / 'settings.json'
+        self.settings.write_text(json.dumps({
+            'couchDB_URI': 'http://127.0.0.1:%d' % server.server_port, 'couchDB_USER': 'nas-mirror',
+            'couchDB_PASSWORD': 'pw', 'couchDB_DBNAME': 'secondbrain'}))
+        self.day = datetime.datetime(2026, 12, 1, 3, 0, tzinfo=datetime.timezone.utc)
+
+    def backup(self):
+        self.day += datetime.timedelta(days=1)
+        with contextlib.redirect_stderr(io.StringIO()):
+            return backup_couchdb.run(str(self.settings), str(self.dumps), keep=3, now=self.day)
+
+    def test_dumps_every_document_and_keeps_the_newest(self):
+        import base64
+        import gzip
+        names = [self.backup() for _ in range(5)]
+        self.assertEqual(sorted(p.name for p in self.dumps.iterdir()), names[-3:])
+        with gzip.open(self.dumps / names[-1]) as handle:
+            self.assertEqual(json.load(handle)['rows'][0]['doc']['data'], 'note')
+        path, authorization = self.requests[0]
+        self.assertEqual(path, '/secondbrain/_all_docs?include_docs=true&attachments=true&conflicts=true')
+        self.assertEqual(authorization, 'Basic ' + base64.b64encode(b'nas-mirror:pw').decode())
+
+    def test_a_failed_or_empty_dump_keeps_older_dumps(self):
+        first = self.backup()
+        for response in ((500, {'error': 'boom'}), (200, {'total_rows': 0, 'rows': []})):
+            self.response = response
+            with self.assertRaises((OSError, ValueError)):
+                self.backup()
+        self.assertEqual([p.name for p in self.dumps.iterdir()], [first])
 
 
 if __name__ == '__main__':

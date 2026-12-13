@@ -25,6 +25,7 @@ import re
 import shutil
 import stat
 import sys
+import time
 import urllib.request
 
 KEEP = 5
@@ -45,6 +46,8 @@ MAX_COMPONENT = 255
 MAX_PATH = 1024
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_DEPTH = 32
+# A mismatch in a tree changed this recently is a transfer still running.
+SETTLE_SECONDS = 300
 SNAPSHOT = re.compile(r'^\d{8}T\d{6}Z-[0-9a-f]{12}$')
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, 'O_NONBLOCK', 0)
@@ -52,6 +55,10 @@ FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, 'O_NONBLOCK', 0)
 
 class Rejected(Exception):
     pass
+
+
+class Mismatch(Rejected):
+    """The tree and the manifest disagree, which is normal mid-transfer."""
 
 
 class InProgress(Exception):
@@ -190,14 +197,14 @@ def copy_verified(tree_fd, path, size, digest, destination):
                     break
                 copied += len(chunk)
                 if copied > size:
-                    raise Rejected('%r is larger than its manifest entry' % path)
+                    raise Mismatch('%r is larger than its manifest entry' % path)
                 hasher.update(chunk)
                 writer.write(chunk)
             writer.flush()
             os.fsync(writer.fileno())
     os.chmod(destination, 0o644)
     if copied != size or hasher.hexdigest() != digest:
-        raise Rejected('%r does not match its manifest entry' % path)
+        raise Mismatch('%r does not match its manifest entry' % path)
     if path.endswith('.md') or path == SIDECAR:
         with open(destination, 'rb') as handle:
             data = handle.read()
@@ -242,8 +249,34 @@ def refresh(url, secret_file):
             raise OSError('refresh returned HTTP %d' % response.status)
 
 
-def accept(root, keep=KEEP, now=None):
-    """Validate incoming and swap `current`. Returns the snapshot name or None."""
+def last_change(incoming):
+    """The latest ctime under incoming (rsync sets mtimes, never ctimes)."""
+    newest = 0.0
+    for directory, names, files in os.walk(incoming):
+        for name in [''] + names + files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(directory, name)).st_ctime)
+            except FileNotFoundError:
+                continue
+    return newest
+
+
+def accept(root, keep=KEEP, now=None, settle=SETTLE_SECONDS):
+    """Validate incoming and swap `current`. Returns the snapshot name or None.
+
+    A tree that does not match its manifest is rejected, unless incoming
+    changed in the last `settle` seconds: then a push is still running (the
+    timer can fire mid-transfer) and its manifest will start another run.
+    """
+    try:
+        return _accept(root, keep, now)
+    except Mismatch as error:
+        if time.time() - last_change(os.path.join(root, 'incoming')) < settle:
+            raise InProgress(str(error))
+        raise
+
+
+def _accept(root, keep, now):
     incoming = os.open(os.path.join(root, 'incoming'), DIRECTORY)
     try:
         try:
@@ -270,7 +303,7 @@ def accept(root, keep=KEEP, now=None):
             if present != set(files):
                 missing = sorted(set(files) - present)[:5]
                 extra = sorted(present - set(files))[:5]
-                raise Rejected('tree does not match manifest (missing %s, extra %s)' % (missing, extra))
+                raise Mismatch('tree does not match manifest (missing %s, extra %s)' % (missing, extra))
 
             digest = hashlib.sha256(raw).hexdigest()
             stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime('%Y%m%dT%H%M%SZ')
