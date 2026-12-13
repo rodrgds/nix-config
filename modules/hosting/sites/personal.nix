@@ -7,6 +7,12 @@
 let
   cfg = config.vps.hosting.sites.personal;
   personalPort = 4321;
+  # Published vault notes, pushed by rgo-nas (modules/shared/vault-publish).
+  # The site reads them only when CONTENT_SOURCE is "vault".
+  contentEnvironment = {
+    CONTENT_DIR = "/var/lib/personal-site-content/current";
+  }
+  // lib.optionalAttrs (cfg.contentSource == "vault") { CONTENT_SOURCE = "vault"; };
   # Payload (the site's CMS, cms/ in the same repository). Its database and
   # uploads live in /var/lib/personal-cms, outside the checkout.
   cmsPort = 3100;
@@ -140,6 +146,18 @@ in
 {
   options.vps.hosting.sites.personal = {
     enable = lib.mkEnableOption "Enable the personal website";
+    contentSource = lib.mkOption {
+      type = lib.types.enum [
+        "payload"
+        "vault"
+      ];
+      default = "payload";
+      description = ''
+        Where the site reads posts and pages: the Payload CMS, or the snapshot
+        of published vault notes in /var/lib/personal-site-content/current.
+        The CMS keeps running either way.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -212,7 +230,8 @@ in
       environment = {
         NODE_OPTIONS = "--max-old-space-size=3072";
         TYPST_PACKAGE_CACHE_PATH = "/var/cache/personal-site/typst";
-      };
+      }
+      // contentEnvironment;
 
       path = [
         pkgs.bun
@@ -375,7 +394,8 @@ in
       environment = {
         LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
         TYPST_PACKAGE_CACHE_PATH = "/var/cache/personal-site-runtime/typst";
-      };
+      }
+      // contentEnvironment;
 
       serviceConfig = {
         Type = "simple";

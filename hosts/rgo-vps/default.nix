@@ -16,6 +16,7 @@ in
     ./hardware-configuration.nix
     ./disko.nix
     ../../modules/shared/nas-backup
+    ../../modules/shared/vault-publish
   ];
 
   networking.hostName = "rgo-vps";
