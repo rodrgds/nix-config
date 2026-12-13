@@ -35,7 +35,10 @@ let
 
   couchHost = "rgo-nas.long-barometric.ts.net:8443";
   couchDatabase = "secondbrain";
-  couchUser = "livesync";
+  # A non-admin user whose access is limited to the vault database. The
+  # CouchDB server admin password is kept in sops as nas_couchdb_admin_password
+  # for maintenance only and is not deployed to any machine.
+  couchUser = "obsidian";
   remoteId = "rgo-nas-couchdb";
 
   # Non-default values that LiveSync's own CouchDB Setup URI generator
