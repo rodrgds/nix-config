@@ -40,13 +40,15 @@ let
     @missing status 404
     handle_response @missing {
       @alias path /leetcode /kick /komoot /hevy /devto /nostr /linkedin /music /movies /paypal /github /x /mastodon /youtube /appointments /instagram /donate /twitch /threads /bluesky /form-clutch /openpost /turnos /enf /float /about
-      reverse_proxy @alias ${linkBackend} {
-        header_up Host url.rgo.pt
-        ${linkHeaders}
-        ${legacyQuery}
-        ${linkResponse}
+      route {
+        reverse_proxy @alias ${linkBackend} {
+          header_up Host url.rgo.pt
+          ${linkHeaders}
+          ${legacyQuery}
+          ${linkResponse}
+        }
+        respond 404
       }
-      respond 404
     }
   '';
   mkLinkProxy =
@@ -60,7 +62,7 @@ let
         header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         header X-Content-Type-Options nosniff
         map {query} {firstQuery} {extraQuery} {
-          ~^(?i)((utm_[a-z0-9_]+|fbclid|gclid|msclkid|ttclid|src|source|campaign|amp%3butm_campaign)=[^&$#]*&?)+$ ?{query} &{query}
+          ~^(?i)((utm_[a-z0-9_]+|fbclid|gclid|msclkid|ttclid|src|source|campaign|amp%3butm_campaign)=[^&$#]*&?)+$ ?$0 &$0
           default "" ""
         }
       ''}
