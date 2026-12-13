@@ -11,6 +11,12 @@
 let
   site = config.vps.hosting.sites.personal;
   root = "/var/lib/personal-site-content";
+  incoming = "${root}/incoming";
+  # incoming is its own size-capped filesystem, so a stolen NAS key can fill
+  # this image but not the root disk. The receiver accepts at most 1 GiB per
+  # snapshot; the rest is room for rsync's temporary file and ext4 metadata.
+  incomingImage = "/var/lib/personal-site-content-incoming.img";
+  incomingSize = "1536M";
   nasKey = constants.sshPublicKeys.vault-publish-nas;
   # Until the NAS key is generated and recorded, nothing can log in.
   nasKeyIsSet = !(lib.hasInfix "PLACEHOLDER" nasKey);
@@ -29,28 +35,75 @@ in
 {
   config = lib.mkIf site.enable {
     # rrsync -wo confines the key to writing under incoming/: it cannot read
-    # anything back, run commands or forward ports. The receiver treats
-    # everything there as untrusted.
+    # anything back, run commands or forward ports, and -munge keeps
+    # rsync from following a symlink it was sent. The home is root-owned
+    # /var/empty, outside the writable tree, so the key cannot plant
+    # authorized_keys or a .bashrc that the forced command's shell would
+    # source. The receiver treats everything in incoming/ as untrusted.
     users.users.site-content = {
       isSystemUser = true;
       group = "site-content";
-      home = "${root}/incoming";
+      home = "/var/empty";
+      createHome = false;
       useDefaultShell = true;
-      openssh.authorizedKeys.keys = lib.optional nasKeyIsSet "restrict,command=\"${pkgs.rrsync}/bin/rrsync -wo ${root}/incoming\" ${nasKey}";
+      openssh.authorizedKeys.keys = lib.optional nasKeyIsSet "restrict,command=\"${pkgs.rrsync}/bin/rrsync -wo -munge ${incoming}\" ${nasKey}";
     };
     users.groups.site-content = { };
 
     # Accepted snapshots are root-owned and world-readable (it is published
     # content), so the site's dynamic user reads them and nothing else writes.
+    # No rule for incoming/: tmpfiles would re-own the mounted filesystem.
+    # systemd creates the mount point root-owned, so if the capped filesystem
+    # is not mounted site-content cannot write to the root disk.
     systemd.tmpfiles.rules = [
       "d ${root} 0755 root root -"
-      "d ${root}/incoming 0700 site-content site-content -"
       "d ${root}/snapshots 0755 root root -"
     ];
 
+    systemd.services.personal-site-content-incoming-image = {
+      description = "Create the size-capped filesystem for vault snapshot uploads";
+      unitConfig = {
+        DefaultDependencies = false;
+        ConditionPathExists = "!${incomingImage}";
+        RequiresMountsFor = [ "/var/lib" ];
+      };
+      serviceConfig.Type = "oneshot";
+      path = [
+        pkgs.e2fsprogs
+        pkgs.util-linux
+      ];
+      script = ''
+        rm -f ${incomingImage}.tmp
+        fallocate -l ${incomingSize} ${incomingImage}.tmp
+        mkfs.ext4 -q -m 0 -N 16384 -L site-content ${incomingImage}.tmp
+        mv ${incomingImage}.tmp ${incomingImage}
+      '';
+    };
+
+    fileSystems.${incoming} = {
+      device = incomingImage;
+      fsType = "ext4";
+      noCheck = true;
+      options = [
+        "loop"
+        "nodev"
+        "nosuid"
+        "noexec"
+        "nofail"
+        "x-systemd.requires=personal-site-content-incoming-image.service"
+        # libmount applies these to the mounted filesystem's root.
+        "X-mount.owner=site-content"
+        "X-mount.group=site-content"
+        "X-mount.mode=0700"
+      ];
+    };
+
     systemd.services.personal-site-content = {
       description = "Accept a vault content snapshot from rgo-nas";
-      unitConfig.OnFailure = [ "nas-backup-alert@%n.service" ];
+      unitConfig = {
+        OnFailure = [ "nas-backup-alert@%n.service" ];
+        RequiresMountsFor = [ incoming ];
+      };
       serviceConfig = {
         Type = "oneshot";
         ExecStart = receive;
@@ -81,7 +134,7 @@ in
     # receiver. The timer catches a missed event; unchanged input is a no-op.
     systemd.paths.personal-site-content = {
       wantedBy = [ "paths.target" ];
-      pathConfig.PathChanged = "${root}/incoming/manifest.json";
+      pathConfig.PathChanged = "${incoming}/manifest.json";
     };
     systemd.timers.personal-site-content = {
       wantedBy = [ "timers.target" ];
