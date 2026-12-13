@@ -63,7 +63,10 @@ in
   vps.caddy.enable = true;
   # Proxied through Cloudflare since 2026-12-10; refuse direct connections so
   # the edge's WAF and limits cannot be bypassed.
-  vps.caddy.cloudflareOnlyHosts = [ "app.openpo.st" ];
+  vps.caddy.cloudflareOnlyHosts = [
+    "app.openpo.st"
+    "link.openpo.st"
+  ];
   services.podman.enable = true;
 
   vps.adguardhome = {
@@ -114,6 +117,8 @@ in
       # Behind Cloudflare's proxy, Caddy forwards the edge hop as well, so the
       # app resolves the visitor through both trusted layers.
       OPENPOST_TRUSTED_PROXY_CIDRS = lib.concatStringsSep "," ([ "10.88.0.1/32" ] ++ cloudflareIps);
+      OPENPOST_LINK_SHARED_HOST = "link.openpo.st";
+      OPENPOST_LINK_CNAME = "links.openpo.st";
       # MCP file-picker uploads go to a DNS-only host so files over
       # Cloudflare's 100 MB request-body limit still reach the server.
       OPENPOST_UPLOAD_URL = "https://upload.openpo.st";

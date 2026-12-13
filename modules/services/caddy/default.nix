@@ -10,7 +10,44 @@ let
   cfg = config.vps.caddy;
   cloudflareIps = import ../../shared/cloudflare-ips.nix;
 
+  # Only forward redirect and verification paths. A rollback to a version
+  # without link support must never expose the app under a customer's host.
+  linkProxy = ''
+    log_skip
+    @link {
+      method GET HEAD
+      path_regexp ^/([A-Za-z0-9][A-Za-z0-9_-]{0,99}|[.]well-known/openpost-link/[A-Za-z0-9-]+)$
+    }
+    handle @link {
+      reverse_proxy 127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)} {
+        header_up -Authorization
+        header_up -Cookie
+        header_down -Set-Cookie
+        @redirectReply header X-Robots-Tag noindex
+        handle_response @redirectReply {
+          copy_response
+        }
+        handle_response {
+          respond 404
+        }
+      }
+    }
+    handle {
+      respond 404
+    }
+  '';
+
   staticVirtualHosts = {
+    "link.openpo.st".extraConfig = linkProxy;
+    # A DNS-only CNAME target. Customer TLS is authorized by the application.
+    "links.openpo.st".extraConfig = "respond 404";
+    "https://".extraConfig = ''
+      tls {
+        on_demand
+      }
+    ''
+    + linkProxy;
+
     # n8n - workflow automation
     "n8n.rgo.pt" = {
       extraConfig = ''
@@ -228,6 +265,9 @@ let
     "webhooks.rgo.pt" = "webhooks.rgo.pt";
     "app.openpo.st" = "openpost";
     "upload.openpo.st" = "openpost";
+    "link.openpo.st" = "openpost";
+    "links.openpo.st" = "openpost";
+    "https://" = "openpost";
     "trndb.rgo.pt" = "trndb";
     "url.rgo.pt" = "url.rgo.pt";
     "ref.rgo.pt" = "ref.rgo.pt";
@@ -324,6 +364,11 @@ in
       # forwarded client address only from those ranges, read right to left,
       # so direct visitors cannot spoof X-Forwarded-For.
       globalConfig = ''
+        ${lib.optionalString (cfg.internalPorts ? openpost) ''
+          on_demand_tls {
+            ask http://127.0.0.1:${toString cfg.internalPorts.openpost}/api/v1/internal/link-certificate
+          }
+        ''}
         servers {
           trusted_proxies static ${lib.concatStringsSep " " cloudflareIps}
           trusted_proxies_strict
