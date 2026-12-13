@@ -99,7 +99,11 @@ in
   };
   apps.typst.enable = true;
   vps.hosting.sites = {
-    personal.enable = true;
+    personal = {
+      enable = true;
+      # Published notes from the 2ndbrain vault (modules/shared/vault-publish).
+      contentSource = "vault";
+    };
   };
   vps.hosting.deployments.enable = true;
   vps.openpost = {
