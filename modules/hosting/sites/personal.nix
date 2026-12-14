@@ -7,6 +7,8 @@
 let
   cfg = config.vps.hosting.sites.personal;
   personalPort = 4321;
+  # Tailnet-only listener for the Obsidian live preview.
+  previewPort = 4322;
   # Published vault notes, pushed by rgo-nas (modules/shared/vault-publish).
   # The site reads them only when CONTENT_SOURCE is "vault".
   contentEnvironment = {
@@ -460,12 +462,48 @@ in
         handle /_astro/* {
           root * /var/lib/personal-site/dist/client
           header Cache-Control "public, max-age=31536000, immutable"
+          # Obsidian's live preview shows pages in a sandboxed iframe (an
+          # opaque origin), which loads fonts and module scripts with CORS.
+          header Access-Control-Allow-Origin "*"
           file_server
         }
 
         handle {
-          reverse_proxy 127.0.0.1:${toString personalPort}
+          reverse_proxy 127.0.0.1:${toString personalPort} {
+            # Only the tailnet preview listener below may set it.
+            header_up -X-Rgo-Preview
+          }
         }
+      '';
+    };
+
+    # Live preview for the rgo-site Obsidian plugin: POST /_preview renders a
+    # draft note's page (docs/vault-content.md in the website repository).
+    # Tailnet peers only: the firewall opens the port on tailscale0 alone and
+    # Caddy refuses other sources. Plain HTTP inside WireGuard; listening on
+    # every address keeps Caddy starting before Tailscale is up.
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ previewPort ];
+    services.caddy.virtualHosts."http://:${toString previewPort}" = {
+      logFormat = config.vps.caddy.accessLogFor "preview";
+      extraConfig = ''
+        @outsideTailnet {
+          not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+        }
+        respond @outsideTailnet 403
+
+        @preview {
+          method POST
+          path /_preview
+        }
+        handle @preview {
+          request_body {
+            max_size 3MB
+          }
+          reverse_proxy 127.0.0.1:${toString personalPort} {
+            header_up X-Rgo-Preview 1
+          }
+        }
+        respond 404
       '';
     };
   };
