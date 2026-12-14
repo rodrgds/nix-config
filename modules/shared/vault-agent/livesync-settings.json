@@ -1,0 +1,19 @@
+{
+  "couchDB_URI": "https://rgo-nas.long-barometric.ts.net:8443",
+  "couchDB_USER": "vault-agent",
+  "couchDB_DBNAME": "secondbrain",
+  "liveSync": true,
+  "syncOnStart": true,
+  "batchSave": true,
+  "encryptInternalMetadata": true,
+  "idDerivationVersion": 1,
+  "pathNormalizationVersion": 1,
+  "concurrencyOfReadChunksOnline": 30,
+  "minimumIntervalOfReadChunksOnline": 25,
+  "handleFilenameCaseSensitive": false,
+  "usePluginSyncV2": true,
+  "suspendFileWatching": false,
+  "useIndexedDBAdapter": false,
+  "activeConfigurationId": "rgo-nas-couchdb",
+  "isConfigured": true
+}

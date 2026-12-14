@@ -1,0 +1,5 @@
+{
+  "_id": "_design/vault-agent-no-deletes",
+  "language": "javascript",
+  "validate_doc_update": "function (newDoc, oldDoc, userCtx) { if (userCtx.name === 'vault-agent' && (newDoc._deleted || newDoc.deleted === true)) { throw({forbidden: 'vault-agent may not delete'}); } }"
+}
