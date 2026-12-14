@@ -41,55 +41,82 @@ let
   couchUser = "obsidian";
   remoteId = "rgo-nas-couchdb";
 
+  # Community plugins every device runs. Their files and settings, the
+  # Minimal theme and the rgo snippet are installed once on one device and
+  # reach the others through LiveSync's hidden-file sync. rgo-site and the
+  # rgo snippet are built from ~/dev/personal-website (bun run
+  # plugin:install), weekly-planner from ~/dev/obsidian-weekly-planner.
+  # LiveSync itself stays out: its data.json holds this device's settings.
+  sharedPlugins = [
+    "rgo-site"
+    "weekly-planner"
+    "obsidian-minimal-settings"
+    "obsidian-hider"
+    "homepage"
+    "notebook-navigator"
+  ];
+  # Patterns are tested against folders too, so the parent folders must
+  # match or the scan never descends into them.
+  internalFilePatterns = lib.concatStringsSep ", " [
+    ''^\.obsidian$''
+    ''^\.obsidian\/(plugins|themes|snippets)$''
+    ''^\.obsidian\/plugins\/(${lib.concatStringsSep "|" sharedPlugins})(\/|$)''
+    ''^\.obsidian\/themes\/Minimal(\/|$)''
+    ''^\.obsidian\/snippets\/rgo\.css$''
+    ''^\.obsidian\/(appearance|community-plugins|daily-notes)\.json$''
+  ];
+
+  # Sync mode and the hidden files to sync. Activation writes these into an
+  # existing data.json too, so a rebuild brings a device up to date; restart
+  # Obsidian afterwards, since a running LiveSync keeps its loaded settings
+  # and writes them back when they change.
+  liveSyncManaged = {
+    # LiveSync's "LiveSync" preset: one continuous replication pushes each
+    # saved change and receives the other devices' changes within seconds.
+    # The periodic preset (a run every 60 s plus batched saves) took one to
+    # two minutes from one device to another.
+    liveSync = true;
+    periodicReplication = false;
+    syncOnStart = false;
+    syncOnFileOpen = false;
+    syncAfterMerge = false;
+    batchSave = false;
+    syncInternalFiles = true;
+    syncInternalFilesTargetPatterns = internalFilePatterns;
+  };
+  liveSyncManagedSettings = pkgs.writeText "obsidian-livesync-managed.json" (
+    builtins.toJSON liveSyncManaged
+  );
+
   # Non-default values that LiveSync's own CouchDB Setup URI generator
   # (utils/setup/generate_setup_uri.ts, commonlib 0.9.1) produces, minus
   # end-to-end encryption, which this vault does not use. The plugin merges
   # missing keys from its defaults. The CouchDB password and the document ID
   # key, which every device must share, are added from sops at activation.
   liveSyncSettings = pkgs.writeText "obsidian-livesync-settings.json" (
-    builtins.toJSON {
-      couchDB_URI = "https://${couchHost}";
-      couchDB_USER = couchUser;
-      couchDB_DBNAME = couchDatabase;
-      # LiveSync's "LiveSync" preset: one continuous replication pushes each
-      # saved change and receives the other devices' changes within seconds.
-      # The periodic preset (a run every 60 s plus batched saves) took one to
-      # two minutes from one device to another.
-      liveSync = true;
-      periodicReplication = false;
-      syncOnStart = false;
-      syncOnFileOpen = false;
-      syncAfterMerge = false;
-      batchSave = false;
-      encryptInternalMetadata = true;
-      idDerivationVersion = 1;
-      pathNormalizationVersion = 1;
-      concurrencyOfReadChunksOnline = 30;
-      minimumIntervalOfReadChunksOnline = 25;
-      usePluginSyncV2 = true;
-      # Hidden-file sync carries only the rgo-site plugin, the rgo theme and
-      # appearance.json between devices; they are built and installed from
-      # ~/dev/personal-website (bun run plugin:install). Patterns are tested
-      # against folders too, so the parent folders must match or the scan
-      # never descends into them.
-      # The rgo-site plugin shows one combined sync and publish status;
-      # LiveSync's own overlay and status bar text stay hidden. Warn only if
-      # the database passes 2 GB (unset, LiveSync asks on every start).
-      showStatusOnEditor = false;
-      showStatusOnStatusbar = false;
-      notifyThresholdOfRemoteStorageSize = 2000;
-      syncInternalFiles = true;
-      syncInternalFilesTargetPatterns = lib.concatStringsSep ", " [
-        ''^\.obsidian$''
-        ''^\.obsidian\/(plugins|themes)$''
-        ''^\.obsidian\/plugins\/rgo-site(\/|$)''
-        ''^\.obsidian\/themes\/rgo(\/|$)''
-        ''^\.obsidian\/appearance\.json$''
-      ];
-      handleFilenameCaseSensitive = false;
-      activeConfigurationId = remoteId;
-      isConfigured = true;
-    }
+    builtins.toJSON (
+      {
+        couchDB_URI = "https://${couchHost}";
+        couchDB_USER = couchUser;
+        couchDB_DBNAME = couchDatabase;
+        encryptInternalMetadata = true;
+        idDerivationVersion = 1;
+        pathNormalizationVersion = 1;
+        concurrencyOfReadChunksOnline = 30;
+        minimumIntervalOfReadChunksOnline = 25;
+        usePluginSyncV2 = true;
+        # The rgo-site plugin shows one combined sync and publish status;
+        # LiveSync's own overlay and status bar text stay hidden. Warn only if
+        # the database passes 2 GB (unset, LiveSync asks on every start).
+        showStatusOnEditor = false;
+        showStatusOnStatusbar = false;
+        notifyThresholdOfRemoteStorageSize = 2000;
+        handleFilenameCaseSensitive = false;
+        activeConfigurationId = remoteId;
+        isConfigured = true;
+      }
+      // liveSyncManaged
+    )
   );
 in
 {
@@ -172,23 +199,34 @@ in
                   if [ ! -f "$plugins" ] || ! "$jq" -e 'type == "array"' "$plugins" >/dev/null 2>&1; then
                     echo '[]' > "$plugins"
                   fi
-                  # rgo-site arrives through LiveSync; Obsidian loads it once
-                  # its files are there.
-                  for id in obsidian-livesync rgo-site; do
+                  # The shared plugins arrive through LiveSync; Obsidian loads
+                  # them at its next start once their files are there. Listing
+                  # them all keeps a new device's file equal to the shared one.
+                  for id in obsidian-livesync ${lib.concatStringsSep " " sharedPlugins}; do
                     if ! "$jq" -e --arg id "$id" 'any(.[]; . == $id)' "$plugins" >/dev/null; then
                       "$jq" --arg id "$id" '. + [$id]' "$plugins" > "$plugins.tmp" && mv "$plugins.tmp" "$plugins"
                     fi
                   done
 
-                  # Start on the rgo theme, so a fresh appearance.json does not
-                  # sync defaults over the shared one.
+                  # Start on Minimal with the rgo snippet, so a fresh
+                  # appearance.json does not sync defaults over the shared one.
                   appearance="$vault/.obsidian/appearance.json"
                   if [ ! -f "$appearance" ]; then
-                    echo '{"cssTheme":"rgo"}' > "$appearance"
+                    echo '{"cssTheme":"Minimal","enabledCssSnippets":["rgo"]}' > "$appearance"
                   fi
 
                   data="$pluginDir/data.json"
-                  if [ ! -f "$data" ]; then
+                  if [ -f "$data" ]; then
+                    if (
+                      umask 077
+                      "$jq" -s '.[0] + .[1]' "$data" ${liveSyncManagedSettings} > "$data.tmp"
+                    ) && ! ${pkgs.diffutils}/bin/cmp -s "$data.tmp" "$data"; then
+                      mv "$data.tmp" "$data"
+                      echo "obsidian: updated LiveSync sync settings in $vault; restart Obsidian" >&2
+                    else
+                      rm -f "$data.tmp"
+                    fi
+                  else
                     password=${lib.escapeShellArg secrets.obsidian_livesync_couchdb_password.path}
                     idKey=${lib.escapeShellArg secrets.obsidian_livesync_id_key_encrypted.path}
                     for _attempt in {1..30}; do
