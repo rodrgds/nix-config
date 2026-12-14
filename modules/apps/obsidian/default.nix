@@ -51,11 +51,16 @@ let
       couchDB_URI = "https://${couchHost}";
       couchDB_USER = couchUser;
       couchDB_DBNAME = couchDatabase;
-      syncOnStart = true;
-      periodicReplication = true;
-      syncOnFileOpen = true;
-      syncAfterMerge = true;
-      batchSave = true;
+      # LiveSync's "LiveSync" preset: one continuous replication pushes each
+      # saved change and receives the other devices' changes within seconds.
+      # The periodic preset (a run every 60 s plus batched saves) took one to
+      # two minutes from one device to another.
+      liveSync = true;
+      periodicReplication = false;
+      syncOnStart = false;
+      syncOnFileOpen = false;
+      syncAfterMerge = false;
+      batchSave = false;
       encryptInternalMetadata = true;
       idDerivationVersion = 1;
       pathNormalizationVersion = 1;
