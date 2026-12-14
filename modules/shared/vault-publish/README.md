@@ -22,8 +22,20 @@ rgo-vps: site-content@ (rrsync -wo) → /var/lib/personal-site-content/incoming
 
 Only these leave the NAS:
 
-- Markdown notes under `site/` whose frontmatter has `publish: true` (YAML
-  `true`; `"true"`, `yes` or a missing key do not publish).
+- Markdown notes under `site/`, as published. Publishing a note in Obsidian
+  writes a snapshot beside it: `site/<dir>/<name>.published.json`, a JSON
+  object `{"version": 1, "publishedAt": "<ISO 8601>", "text": "<the note as
+  published>"}`. The export holds `text` at the note's path, so editing the
+  note afterwards changes nothing until it is published again. A note with a
+  snapshot exports from the snapshot alone, whatever its own frontmatter says
+  and even if that is unparsable mid-edit. The snapshot's frontmatter must
+  parse but needs no `publish: true`. A snapshot whose note no longer exists
+  is ignored and logged: deleting a note unpublishes it. Snapshot files are
+  never exported.
+- Legacy, during migration: a note without a snapshot whose frontmatter has
+  `publish: true` (YAML `true`; `"true"`, `yes` or a missing key do not
+  publish) exports from its own text. A note without a snapshot and without
+  that value is a draft and is not exported.
 - Files directly in `site/assets/` that the media index
   `site/assets/media.json` lists (`{"version": 1, "files": [{"id": 12,
   "file": "x.png", ...}]}`, specified in `docs/vault-content.md` in the website
@@ -36,7 +48,7 @@ Only these leave the NAS:
   exported. Any other shape exports no assets.
 
 Obsidian comments (`%% … %%`) and HTML comments (`<!-- … -->`), inline or
-across lines, are removed from published note bodies before export, except
+across lines, are removed from published note bodies (snapshot text too) before export, except
 inside fenced code blocks and inline code. An unclosed comment hides the rest
 of the note, as in Obsidian. The frontmatter is published as written.
 
@@ -48,9 +60,12 @@ why, and the next cron run retries, when:
 
 - anything under `site/` changed in the last 30 seconds (mtime or ctime), or
   changed while the run was reading it: the daemon may be mid-write;
-- any note under `site/` cannot be read, or its frontmatter cannot be parsed
-  with certainty. This includes drafts: fix the note or move it out of
-  `site/`. The parser accepts a small YAML subset (top-level `key: value`
+- a snapshot cannot be read (1 MiB limit), is not UTF-8 JSON, has a `version`
+  other than 1, a `text` or `publishedAt` that is not a string, or has
+  frontmatter that cannot be parsed with certainty;
+- any note under `site/` without a snapshot cannot be read, or its
+  frontmatter cannot be parsed with certainty. This includes drafts: fix the
+  note or move it out of `site/`. The parser accepts a small YAML subset (top-level `key: value`
   with plain, single-line quoted, `|`/`>` block or one-line `[a, "b"]`
   values, and one level of list items or `key: value` under an empty key).
   It refuses what a YAML parser could read differently or reject: `: ` or a

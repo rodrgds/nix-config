@@ -157,6 +157,78 @@ class Publisher(unittest.TestCase):
                      '``<!-- kept -->``', '%%kept in a fence%%', '<!-- kept too -->', 'Tail '):
             self.assertIn(kept, published)
 
+    def snapshot(self, path, text, **override):
+        data = {'version': 1, 'publishedAt': '2026-12-14T10:00:00Z', 'text': text}
+        data.update(override)
+        self.vault.write(path[:-3] + '.published.json', json.dumps(data))
+
+    def test_snapshot_is_exported_instead_of_the_edited_note(self):
+        self.vault.write('site/posts/a.md', note('true', 'edited later'))
+        self.snapshot('site/posts/a.md', note('true', 'as published'))
+        export = self.export()
+        self.assertEqual(set(export), {'site/posts/a.md'})
+        self.assertIn('as published', export['site/posts/a.md'].decode())
+        self.assertNotIn('edited later', export['site/posts/a.md'].decode())
+
+    def test_snapshot_exports_without_publish_key_and_ignores_broken_live_note(self):
+        self.vault.write('site/posts/a.md', '---\npublish: true\n{not: yaml\n---\nmid-edit\n')
+        self.snapshot('site/posts/a.md', note(None, 'snapshot body'))
+        self.vault.write('site/posts/b.md', note(None, 'live b'))
+        self.snapshot('site/posts/b.md', note('false', 'snapshot b'))
+        export = self.export()
+        self.assertEqual(set(export), {'site/posts/a.md', 'site/posts/b.md'})
+        self.assertIn('snapshot body', export['site/posts/a.md'].decode())
+        self.assertIn('snapshot b', export['site/posts/b.md'].decode())
+
+    def test_snapshot_without_its_note_is_ignored(self):
+        self.vault.write('site/posts/kept.md', note('true'))
+        self.snapshot('site/posts/gone.md', note('true', 'deleted note'))
+        self.assertEqual(set(self.export()), {'site/posts/kept.md'})
+        self.assertIn('deleting a note unpublishes it', self.log)
+
+    def test_malformed_snapshot_fails_the_whole_export(self):
+        self.vault.write('site/posts/ok.md', note('true'))
+        self.vault.write('site/posts/a.md', note('true'))
+        bad = {
+            'bad json': lambda: self.vault.write('site/posts/a.published.json', '{nope'),
+            'not utf-8': lambda: self.vault.write('site/posts/a.published.json', b'\xff\xfe'),
+            'version 2': lambda: self.snapshot('site/posts/a.md', note(), version=2),
+            'text not a string': lambda: self.vault.write(
+                'site/posts/a.published.json',
+                json.dumps({'version': 1, 'publishedAt': 'x', 'text': 5})),
+            'publishedAt missing': lambda: self.snapshot('site/posts/a.md', note(),
+                                                         publishedAt=None),
+            'not an object': lambda: self.vault.write('site/posts/a.published.json', '[]'),
+            'unparsable frontmatter': lambda: self.snapshot('site/posts/a.md',
+                                                            '---\npublish: true\nbody\n'),
+        }
+        for name, make in bad.items():
+            with self.subTest(name):
+                make()
+                with self.assertRaises(publisher.Incomplete):
+                    self.export()
+                self.assertIn('site/posts/a.published.json', self.log)
+
+    def test_legacy_published_note_still_exports_and_drafts_do_not(self):
+        self.vault.write('site/posts/legacy.md', note('true'))
+        self.vault.write('site/posts/draft.md', note('false'))
+        self.vault.write('site/posts/unset.md', note(None))
+        self.assertEqual(set(self.export()), {'site/posts/legacy.md'})
+
+    def test_snapshot_files_are_never_exported(self):
+        self.vault.write('site/posts/a.md', note('true'))
+        self.snapshot('site/posts/a.md', note('true'))
+        self.snapshot('site/posts/orphan.md', note('true'))
+        self.assertFalse([p for p in self.export() if p.endswith('.published.json')])
+
+    def test_comments_are_stripped_from_snapshot_text(self):
+        self.vault.write('site/a.md', note('true', 'live'))
+        self.snapshot('site/a.md', note('true', 'Keep %%private%% this <!-- hidden --> end'))
+        published = self.export()['site/a.md'].decode()
+        self.assertIn('Keep  this  end', published)
+        self.assertNotIn('private', published)
+        self.assertNotIn('hidden', published)
+
     def media(self, *files):
         self.vault.write('site/assets/media.json', json.dumps({
             'version': 1,

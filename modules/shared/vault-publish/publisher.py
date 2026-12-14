@@ -5,21 +5,29 @@ Runs on rgo-nas (DSM Python 3.8, standard library only) from cron. Each run:
 
 1. waits until nothing under site/ changed for SETTLE_SECONDS, since the
    LiveSync daemon may be writing it;
-2. builds an allowlisted export: Markdown notes under site/ whose frontmatter
-   says `publish: true`, with Obsidian and HTML comments removed, the files
+2. builds an allowlisted export: Markdown notes under site/ as published, with
+   Obsidian and HTML comments removed, the files
    directly in site/assets/ that the media index (site/assets/media.json, see
    docs/vault-content.md in the website repository) lists, and that index
    limited to those files. Listing a file in the index is what makes it
-   public, as the website spec defines;
+   public, as the website spec defines. A note is published through its
+   snapshot: publishing in Obsidian writes `<name>.published.json` beside the
+   note, {"version": 1, "publishedAt": "<ISO 8601>", "text": "<the note as
+   published>"}, and the export holds that text at the note's path, whatever
+   the note says now and whether or not its frontmatter has `publish: true`.
+   Snapshots whose note is gone are ignored (deleting a note unpublishes it),
+   and snapshot files are never exported. Legacy, during migration: a note
+   without a snapshot is exported from its own text when its frontmatter says
+   `publish: true`, and is a draft otherwise;
 3. compares its manifest with the last successful push and stops when nothing
    changed;
 4. pushes the tree, then the manifest, with rsync over a dedicated SSH key.
    The VPS accepts a snapshot only when the tree matches that manifest.
 
 Everything else in the vault stays on the NAS. Unsafe paths and unlisted
-assets are skipped and logged, never exported. A note under site/ that cannot
-be read or whose frontmatter cannot be parsed with certainty fails the whole
-run, as does losing a media index the last push had: publishing a partial
+assets are skipped and logged, never exported. A snapshot that cannot be read
+or is malformed, a note without a snapshot that cannot be read or whose
+frontmatter cannot be parsed with certainty, fails the whole run, as does losing a media index the last push had: publishing a partial
 export would unpublish content. The next cron run retries.
 """
 import argparse
@@ -44,6 +52,8 @@ SITE = 'site'
 ASSETS = 'site/assets'
 # The media index: {"version": 1, "files": [{"id": ..., "file": "<name>", ...}]}.
 SIDECAR = 'site/assets/media.json'
+# Written beside a note when it is published: site/<dir>/<name>.published.json.
+SNAPSHOT_SUFFIX = '.published.json'
 
 # Keep these in step with the VPS receiver (tests assert they match).
 ASSET_EXTENSIONS = frozenset({
@@ -394,6 +404,17 @@ def published_note(text):
     return text[:end] + strip_comments(text[end:])
 
 
+def read_snapshot(vault, path):
+    """The text of a publish snapshot, or ValueError/OSError if unusable."""
+    data = json.loads(read_regular(vault, path, MAX_NOTE_BYTES).decode('utf-8'))
+    if (not isinstance(data, dict) or data.get('version') != 1
+            or isinstance(data.get('version'), bool)
+            or not isinstance(data.get('text'), str)
+            or not isinstance(data.get('publishedAt'), str)):
+        raise ValueError('expected {"version": 1, "publishedAt": str, "text": str}')
+    return data['text']
+
+
 def media_index(data):
     """Return (index, listed file names) from media.json bytes, or None."""
     try:
@@ -431,16 +452,38 @@ def newest_change(vault, top=SITE):
 def build_export(vault, require_sidecar=False):
     """Return {relative path: bytes} for the allowlisted export.
 
-    Raises Incomplete when a note under site/ cannot be read or its
-    frontmatter parsed, or when require_sidecar is set and the media index is
+    Raises Incomplete when a snapshot is malformed, when a note without one
+    cannot be read or its frontmatter parsed, or when require_sidecar is set and the media index is
     missing or unreadable: a partial export would unpublish content.
     """
     files = walk(vault, SITE)
 
     export = {}
     failed = []
+    notes = {path for path in files
+             if path.endswith('.md') and not path.startswith(ASSETS + '/')}
+    snapshots = {}
     for path in files:
-        if not path.endswith('.md') or path.startswith(ASSETS + '/'):
+        if not path.endswith(SNAPSHOT_SUFFIX) or path.startswith(ASSETS + '/'):
+            continue
+        target = path[:-len(SNAPSHOT_SUFFIX)] + '.md'
+        if target not in notes:
+            log('%s: note is gone, snapshot ignored (deleting a note unpublishes it)' % path)
+            continue
+        try:
+            snapshots[target] = read_snapshot(vault, path)
+        except (OSError, ValueError) as error:
+            log('%s: unreadable or malformed snapshot, %s' % (path, error))
+            failed.append(path)
+    for path in sorted(notes):
+        if path in snapshots:
+            text = snapshots[path]
+            if _frontmatter(text)[0] is None:
+                snapshot = path[:-3] + SNAPSHOT_SUFFIX
+                log('%s: unparsable frontmatter' % snapshot)
+                failed.append(snapshot)
+                continue
+            export[path] = published_note(text).encode('utf-8')
             continue
         try:
             text = read_regular(vault, path, MAX_NOTE_BYTES).decode('utf-8')
