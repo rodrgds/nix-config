@@ -47,6 +47,9 @@ let
   # rgo snippet are built from ~/dev/personal-website (bun run
   # plugin:install), paper-planner from ~/dev/obsidian-paper-planner.
   # LiveSync itself stays out: its data.json holds this device's settings.
+  # The Android phone is not managed by Nix: after changing what is shared,
+  # also merge liveSyncManaged into its LiveSync data.json (vault at
+  # Documents/2ndbrain), with Obsidian stopped, or it keeps the old patterns.
   sharedPlugins = [
     "rgo-site"
     "paper-planner"
