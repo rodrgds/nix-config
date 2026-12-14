@@ -38,6 +38,7 @@ ASSET_EXTENSIONS = frozenset({
     '.pdf', '.mp3', '.m4a', '.ogg', '.mp4', '.webm', '.woff', '.woff2',
 })
 MAX_NOTE_BYTES = 1024 * 1024
+MAX_CANVAS_BYTES = 1024 * 1024
 MAX_ASSET_BYTES = 50 * 1024 * 1024
 MAX_SIDECAR_BYTES = 1024 * 1024
 MAX_FILES = 5000
@@ -76,6 +77,40 @@ def safe_component(name):
             and not any(ord(c) < 32 or ord(c) == 127 for c in name))
 
 
+def canvas_problem(document):
+    """None if document is a usable JSON Canvas, else a short problem."""
+    if not isinstance(document, dict):
+        return 'top level is not an object'
+    nodes = document.get('nodes', [])
+    edges = document.get('edges', [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return 'nodes and edges must be lists'
+    ids = set()
+    for node in nodes:
+        if not isinstance(node, dict):
+            return 'node is not an object'
+        if not isinstance(node.get('id'), str) or not isinstance(node.get('type'), str):
+            return 'node needs a string id and type'
+        for key in ('x', 'y', 'width', 'height'):
+            value = node.get(key)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or value != value or value in (float('inf'), float('-inf'))):
+                return 'node %s needs a finite number %s' % (node['id'], key)
+        if node['id'] in ids:
+            return 'duplicate node id %s' % node['id']
+        ids.add(node['id'])
+        if node['type'] == 'text' and not isinstance(node.get('text'), str):
+            return 'text node %s needs a string text' % node['id']
+    for edge in edges:
+        if not isinstance(edge, dict):
+            return 'edge is not an object'
+        if not all(isinstance(edge.get(key), str) for key in ('id', 'fromNode', 'toNode')):
+            return 'edge needs string id, fromNode and toNode'
+        if edge['fromNode'] not in ids or edge['toNode'] not in ids:
+            return 'edge %s names an unknown node' % edge['id']
+    return None
+
+
 def check_path(path):
     """Raise unless path is allowed in a snapshot; return its size limit."""
     if not isinstance(path, str):
@@ -95,8 +130,11 @@ def check_path(path):
         if extension not in ASSET_EXTENSIONS:
             raise Rejected('asset type not allowed: %r' % path)
         return MAX_ASSET_BYTES
+    if path.endswith('.canvas'):
+        return MAX_CANVAS_BYTES
     if extension != '.md':
-        raise Rejected('only Markdown notes are allowed outside site/assets: %r' % path)
+        raise Rejected('only Markdown notes and canvases are allowed outside site/assets: %r'
+                       % path)
     return MAX_NOTE_BYTES
 
 
@@ -205,15 +243,20 @@ def copy_verified(tree_fd, path, size, digest, destination):
     os.chmod(destination, 0o644)
     if copied != size or hasher.hexdigest() != digest:
         raise Mismatch('%r does not match its manifest entry' % path)
-    if path.endswith('.md') or path == SIDECAR:
+    if path.endswith(('.md', '.canvas')) or path == SIDECAR:
         with open(destination, 'rb') as handle:
             data = handle.read()
         try:
             text = data.decode('utf-8')
             if path == SIDECAR:
                 json.loads(text)
+            elif path.endswith('.canvas'):
+                problem = canvas_problem(json.loads(text))
+                if problem:
+                    raise Rejected('%r is not a valid canvas: %s' % (path, problem))
         except (UnicodeDecodeError, ValueError):
-            raise Rejected('%r is not valid UTF-8%s' % (path, ' JSON' if path == SIDECAR else ''))
+            raise Rejected('%r is not valid UTF-8%s'
+                           % (path, ' JSON' if path == SIDECAR or path.endswith('.canvas') else ''))
 
 
 def current_manifest(root):

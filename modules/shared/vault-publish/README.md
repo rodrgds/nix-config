@@ -36,6 +36,16 @@ Only these leave the NAS:
   `publish: true` (YAML `true`; `"true"`, `yes` or a missing key do not
   publish) exports from its own text. A note without a snapshot and without
   that value is a draft and is not exported.
+- JSON Canvas files (`*.canvas`) under `site/`, not under `site/assets/`, at
+  their own path. There is no snapshot: placing a canvas under `site/`
+  publishes it. A canvas must be UTF-8 JSON of at most 1 MiB and valid JSON
+  Canvas: an object whose `nodes` and `edges`, when present, are lists; nodes
+  with unique string `id`, string `type` and numeric `x`, `y`, `width`,
+  `height`, and a string `text` for text nodes; edges with string `id`,
+  `fromNode` and `toNode` naming existing nodes. Comments are stripped from
+  text nodes like from notes, and the file is re-serialized (tab indented). A
+  canvas that cannot be read or fails validation makes the run push nothing.
+  The site's `/edu` page reads `site/pages/edu.canvas`.
 - Files directly in `site/assets/` that the media index
   `site/assets/media.json` lists (`{"version": 1, "files": [{"id": 12,
   "file": "x.png", ...}]}`, specified in `docs/vault-content.md` in the website
@@ -48,7 +58,7 @@ Only these leave the NAS:
   exported. Any other shape exports no assets.
 
 Obsidian comments (`%% … %%`) and HTML comments (`<!-- … -->`), inline or
-across lines, are removed from published note bodies (snapshot text too) before export, except
+across lines, are removed from published note bodies (snapshot text too) and canvas text nodes before export, except
 inside fenced code blocks and inline code. An unclosed comment hides the rest
 of the note, as in Obsidian. The frontmatter is published as written.
 
@@ -63,6 +73,8 @@ why, and the next cron run retries, when:
 - a snapshot cannot be read (1 MiB limit), is not UTF-8 JSON, has a `version`
   other than 1, a `text` or `publishedAt` that is not a string, or has
   frontmatter that cannot be parsed with certainty;
+- a canvas under `site/` cannot be read, is over 1 MiB, is not UTF-8 JSON or
+  fails the validation above;
 - any note under `site/` without a snapshot cannot be read, or its
   frontmatter cannot be parsed with certainty. This includes drafts: fix the
   note or move it out of `site/`. The parser accepts a small YAML subset (top-level `key: value`
@@ -78,8 +90,8 @@ why, and the next cron run retries, when:
   everything deliberately).
 
 The receiver applies the same policy again on the VPS, since anything in
-`incoming/` is untrusted: only `site/**.md`, allowed asset types under
-`site/assets/` and the media index; per-file limits (1 MiB notes and index,
+`incoming/` is untrusted: only `site/**.md`, `site/**.canvas` (valid JSON Canvas), allowed asset types under
+`site/assets/` and the media index; per-file limits (1 MiB notes, canvases and index,
 50 MiB assets), 5000 files, 1 GiB total; no symlinks, special files or hidden
 names; and the tree must match the manifest exactly, digest for digest. A
 rejected snapshot leaves `current` untouched and fails the unit, which alerts

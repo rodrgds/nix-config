@@ -18,14 +18,17 @@ Runs on rgo-nas (DSM Python 3.8, standard library only) from cron. Each run:
    Snapshots whose note is gone are ignored (deleting a note unpublishes it),
    and snapshot files are never exported. Legacy, during migration: a note
    without a snapshot is exported from its own text when its frontmatter says
-   `publish: true`, and is a draft otherwise;
+   `publish: true`, and is a draft otherwise. JSON Canvas files (`.canvas`)
+   under site/ (not site/assets/) are exported at their own path, with comments
+   removed from text nodes, once they are valid JSON Canvas of at most
+   MAX_CANVAS_BYTES: there is no snapshot, placing a canvas under site/ publishes it;
 3. compares its manifest with the last successful push and stops when nothing
    changed;
 4. pushes the tree, then the manifest, with rsync over a dedicated SSH key.
    The VPS accepts a snapshot only when the tree matches that manifest.
 
 Everything else in the vault stays on the NAS. Unsafe paths and unlisted
-assets are skipped and logged, never exported. A snapshot that cannot be read
+assets are skipped and logged, never exported. A snapshot or canvas that cannot be read
 or is malformed, a note without a snapshot that cannot be read or whose
 frontmatter cannot be parsed with certainty, fails the whole run, as does losing a media index the last push had: publishing a partial
 export would unpublish content. The next cron run retries.
@@ -61,6 +64,7 @@ ASSET_EXTENSIONS = frozenset({
     '.pdf', '.mp3', '.m4a', '.ogg', '.mp4', '.webm', '.woff', '.woff2',
 })
 MAX_NOTE_BYTES = 1024 * 1024
+MAX_CANVAS_BYTES = 1024 * 1024
 MAX_ASSET_BYTES = 50 * 1024 * 1024
 MAX_SIDECAR_BYTES = 1024 * 1024
 MAX_FILES = 5000
@@ -404,6 +408,18 @@ def published_note(text):
     return text[:end] + strip_comments(text[end:])
 
 
+def read_canvas(vault, path):
+    """A canvas as exported: comments stripped from text nodes, or ValueError/OSError."""
+    document = json.loads(read_regular(vault, path, MAX_CANVAS_BYTES).decode('utf-8'))
+    problem = canvas_problem(document)
+    if problem:
+        raise ValueError(problem)
+    for node in document.get('nodes', []):
+        if node['type'] == 'text':
+            node['text'] = strip_comments(node['text'])
+    return (json.dumps(document, ensure_ascii=False, indent='\t') + '\n').encode('utf-8')
+
+
 def read_snapshot(vault, path):
     """The text of a publish snapshot, or ValueError/OSError if unusable."""
     data = json.loads(read_regular(vault, path, MAX_NOTE_BYTES).decode('utf-8'))
@@ -426,6 +442,40 @@ def media_index(data):
             isinstance(item, dict) and isinstance(item.get('file'), str) for item in files):
         return None
     return index, [item['file'] for item in files]
+
+
+def canvas_problem(document):
+    """None if document is a usable JSON Canvas, else a short problem."""
+    if not isinstance(document, dict):
+        return 'top level is not an object'
+    nodes = document.get('nodes', [])
+    edges = document.get('edges', [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return 'nodes and edges must be lists'
+    ids = set()
+    for node in nodes:
+        if not isinstance(node, dict):
+            return 'node is not an object'
+        if not isinstance(node.get('id'), str) or not isinstance(node.get('type'), str):
+            return 'node needs a string id and type'
+        for key in ('x', 'y', 'width', 'height'):
+            value = node.get(key)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or value != value or value in (float('inf'), float('-inf'))):
+                return 'node %s needs a finite number %s' % (node['id'], key)
+        if node['id'] in ids:
+            return 'duplicate node id %s' % node['id']
+        ids.add(node['id'])
+        if node['type'] == 'text' and not isinstance(node.get('text'), str):
+            return 'text node %s needs a string text' % node['id']
+    for edge in edges:
+        if not isinstance(edge, dict):
+            return 'edge is not an object'
+        if not all(isinstance(edge.get(key), str) for key in ('id', 'fromNode', 'toNode')):
+            return 'edge needs string id, fromNode and toNode'
+        if edge['fromNode'] not in ids or edge['toNode'] not in ids:
+            return 'edge %s names an unknown node' % edge['id']
+    return None
 
 
 class Incomplete(ValueError):
@@ -452,7 +502,7 @@ def newest_change(vault, top=SITE):
 def build_export(vault, require_sidecar=False):
     """Return {relative path: bytes} for the allowlisted export.
 
-    Raises Incomplete when a snapshot is malformed, when a note without one
+    Raises Incomplete when a snapshot or a canvas is malformed, when a note without one
     cannot be read or its frontmatter parsed, or when require_sidecar is set and the media index is
     missing or unreadable: a partial export would unpublish content.
     """
@@ -497,8 +547,15 @@ def build_export(vault, require_sidecar=False):
             failed.append(path)
         elif published:
             export[path] = published_note(text).encode('utf-8')
+    for path in sorted(files):
+        if path.endswith('.canvas') and not path.startswith(ASSETS + '/'):
+            try:
+                export[path] = read_canvas(vault, path)
+            except (OSError, ValueError) as error:
+                log('%s: unreadable or malformed canvas, %s' % (path, error))
+                failed.append(path)
     if failed:
-        raise Incomplete('%d note(s) under %s/ unreadable or unparsable, nothing pushed: %s'
+        raise Incomplete('%d note(s) or canvas(es) under %s/ unreadable or unparsable, nothing pushed: %s'
                          % (len(failed), SITE, ', '.join(failed[:5])))
 
     parsed = None

@@ -43,6 +43,15 @@ def note(publish='true', body=''):
     return '---\ntitle: A note\n%stags:\n  - x\n---\n%s\n' % (head, body)
 
 
+def canvas(text='hello', **extra):
+    document = {'nodes': [
+        {'id': 'a', 'type': 'text', 'text': text, 'x': 0, 'y': 0, 'width': 100, 'height': 50},
+        {'id': 'b', 'type': 'file', 'file': 'x.md', 'x': 200, 'y': 0, 'width': 100.5, 'height': 50},
+    ], 'edges': [{'id': 'e', 'fromNode': 'a', 'toNode': 'b'}]}
+    document.update(extra)
+    return json.dumps(document)
+
+
 class Vault:
     def __init__(self, root):
         self.root = Path(root)
@@ -257,6 +266,44 @@ class Publisher(unittest.TestCase):
         self.assertEqual([f['file'] for f in json.loads(export['site/assets/media.json'])['files']],
                          ['ok.png'])
 
+    def test_valid_canvas_under_site_is_exported_with_comments_stripped(self):
+        self.vault.write('site/pages/edu.canvas', canvas('keep%%secret%%<!-- hidden --> this'))
+        self.vault.write('canvases/other.canvas', canvas())
+        self.vault.write('site/assets/in-assets.canvas', canvas())
+        self.vault.write('site/pages/hello.md', note())
+        export = self.export()
+        self.assertEqual(set(export), {'site/pages/edu.canvas', 'site/pages/hello.md'})
+        data = export['site/pages/edu.canvas']
+        self.assertTrue(data.endswith(b'}\n'))
+        document = json.loads(data.decode('utf-8'))
+        self.assertEqual(document['nodes'][0]['text'], 'keep this')
+        self.assertEqual(document['nodes'][1]['file'], 'x.md')
+        self.assertIn(b'\n\t"nodes"', data)
+
+    def test_malformed_canvas_fails_the_whole_export(self):
+        self.vault.write('site/pages/hello.md', note())
+        bad = {
+            'not json': '{broken',
+            'not utf-8': b'\xff\xfe',
+            'missing node id': json.dumps({'nodes': [
+                {'type': 'text', 'text': 'x', 'x': 0, 'y': 0, 'width': 1, 'height': 1}]}),
+            'unknown edge node': canvas(edges=[{'id': 'e', 'fromNode': 'a', 'toNode': 'zzz'}]),
+            'oversized': canvas('x' * publisher.MAX_CANVAS_BYTES),
+        }
+        for name, content in bad.items():
+            with self.subTest(name=name):
+                self.vault.write('site/pages/edu.canvas', content)
+                with self.assertRaises(publisher.Incomplete):
+                    self.export()
+                self.assertIn('site/pages/edu.canvas: unreadable or malformed canvas', self.log)
+
+    def test_symlinked_canvas_is_not_exported(self):
+        secret = self.vault.write('private/secret.canvas', canvas())
+        self.vault.write('site/pages/hello.md', note())
+        (self.vault.root / 'site/pages/linked.canvas').symlink_to(secret)
+        self.assertEqual(set(self.export()), {'site/pages/hello.md'})
+        self.assertIn('skip symlink site/pages/linked.canvas', self.log)
+
     def test_symlinks_are_never_followed(self):
         secret = self.vault.write('private/secret.md', note('true', 'secret'))
         picture = self.vault.write('private/secret.png', b'secret')
@@ -382,6 +429,25 @@ class Receiver(unittest.TestCase):
                     'path': path, 'size': 1, 'sha256': hashlib.sha256(b'a').hexdigest()}]})
                 self.assertRejected({'site/a.md': b'a'}, listing.encode())
 
+    def test_accepts_a_canvas(self):
+        self.stage({'site/pages/edu.canvas': canvas().encode()})
+        self.accept()
+        self.assertEqual((self.root / 'current/site/pages/edu.canvas').read_bytes(),
+                         canvas().encode())
+
+    def test_rejects_bad_canvases_and_other_extensions(self):
+        self.assertRejected({'site/pages/edu.canvas': b'{broken'})
+        self.assertRejected({'site/pages/edu.canvas': b'\xff\xfe'})
+        self.assertRejected({'site/pages/edu.canvas': b'[]'})
+        self.assertRejected({'site/pages/edu.canvas': json.dumps({'nodes': [{'id': 'a'}]}).encode()})
+        for path in ('site/pages/x.json', 'site/x.html', 'site/x.CANVAS'):
+            with self.subTest(path=path):
+                self.assertRejected({path: canvas().encode()})
+
+    def test_rejects_an_oversized_canvas(self):
+        big = canvas('x' * receiver.MAX_CANVAS_BYTES).encode()
+        self.assertRejected({'site/pages/edu.canvas': big})
+
     def test_rejects_oversized_files(self):
         big = b'x' * (receiver.MAX_NOTE_BYTES + 1)
         self.assertRejected({'site/big.md': big})
@@ -419,9 +485,30 @@ class Receiver(unittest.TestCase):
         self.assertEqual(list((self.root / 'snapshots').iterdir()), [])
 
     def test_policy_matches_the_publisher(self):
-        for name in ('ASSET_EXTENSIONS', 'MAX_NOTE_BYTES', 'MAX_ASSET_BYTES', 'MAX_SIDECAR_BYTES',
+        for name in ('ASSET_EXTENSIONS', 'MAX_NOTE_BYTES', 'MAX_CANVAS_BYTES', 'MAX_ASSET_BYTES', 'MAX_SIDECAR_BYTES',
                      'MAX_FILES', 'MAX_TOTAL_BYTES', 'SIDECAR', 'ASSETS', 'SITE'):
             self.assertEqual(getattr(publisher, name), getattr(receiver, name), name)
+
+    def test_canvas_validation_matches_the_publisher(self):
+        node = {'id': 'a', 'type': 'text', 'text': 't', 'x': 0, 'y': 0, 'width': 1, 'height': 1}
+        samples = [
+            {}, {'nodes': [], 'edges': []}, {'nodes': [node]},
+            {'nodes': [node], 'edges': [{'id': 'e', 'fromNode': 'a', 'toNode': 'a'}]},
+            [], 'x', {'nodes': {}}, {'edges': 'x'}, {'nodes': ['x']},
+            {'nodes': [dict(node, x=True)]}, {'nodes': [dict(node, width='1')]},
+            {'nodes': [dict(node, id=1)]}, {'nodes': [dict(node, text=None)]},
+            {'nodes': [node, node]},
+            {'nodes': [node], 'edges': [{'id': 'e', 'fromNode': 'a', 'toNode': 'z'}]},
+            {'nodes': [node], 'edges': [{'fromNode': 'a', 'toNode': 'a'}]},
+            {'nodes': [dict(node, x=float('nan'))]}, {'nodes': [dict(node, y=float('inf'))]},
+        ]
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(publisher.canvas_problem(sample), receiver.canvas_problem(sample))
+        self.assertIsNone(publisher.canvas_problem(samples[2]))
+        self.assertIsNone(publisher.canvas_problem(samples[0]))
+        for sample in samples[4:]:
+            self.assertIsNotNone(publisher.canvas_problem(sample))
 
 
 class EndToEnd(unittest.TestCase):
