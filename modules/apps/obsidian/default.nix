@@ -45,11 +45,11 @@ let
   # Minimal theme and the rgo snippet are installed once on one device and
   # reach the others through LiveSync's hidden-file sync. rgo-site and the
   # rgo snippet are built from ~/dev/personal-website (bun run
-  # plugin:install), weekly-planner from ~/dev/obsidian-weekly-planner.
+  # plugin:install), paper-planner from ~/dev/obsidian-paper-planner.
   # LiveSync itself stays out: its data.json holds this device's settings.
   sharedPlugins = [
     "rgo-site"
-    "weekly-planner"
+    "paper-planner"
     "obsidian-minimal-settings"
     "obsidian-hider"
     "homepage"
