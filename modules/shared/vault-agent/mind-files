@@ -1,0 +1,47 @@
+#!/bin/sh
+# Installed on the NAS in Hermes's bin directory. The publishing copy stays
+# read-only. Work as the live sync user, without mounting secrets in Hermes.
+set -eu
+exec docker exec -i vault-agent-mind-1 python3 -I -c '
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/app")
+from server import MAX_BODY, ToolError, Vault, checked_text
+
+def main(vault, args):
+    if len(args) != 2 or args[0] not in ("read", "replace"):
+        raise ToolError("usage: mind-files read|replace PATH")
+    action, path = args
+    if not path.endswith((".base", ".canvas")):
+        raise ToolError("Only .base and .canvas files. Use Executor mind for notes.")
+    target = Path(vault.resolve(path))
+    text = vault.read(path)
+    if action == "read":
+        sys.stdout.write(text)
+        return
+    body = sys.stdin.buffer.read(MAX_BODY + 1)
+    if len(body) > MAX_BODY:
+        raise ToolError("Request too large")
+    change = json.loads(body)
+    old, new = change["old"], change["new"]
+    checked_text(old)
+    checked_text(new)
+    if text.count(old) != 1 or old == new or len(old) > len(text) / 2:
+        raise ToolError("Choose one unique, small passage to change")
+    updated = text.replace(old, new, 1)
+    if path.endswith(".canvas"):
+        json.loads(updated)
+    if target.read_bytes() != text.encode():
+        raise ToolError("File changed or has nonstandard encoding. Read it again.")
+    vault.write(str(target), updated)
+    if target.read_bytes() != updated.encode():
+        raise ToolError("Could not verify the edit. Read it again before retrying.")
+    print("Verified on NAS")
+
+try:
+    main(Vault("/vault"), sys.argv[1:])
+except (ToolError, ValueError, KeyError, TypeError, OSError) as exc:
+    sys.exit(str(exc))
+' "$@"

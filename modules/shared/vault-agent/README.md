@@ -9,13 +9,13 @@ CouchDB secondbrain ◀──LiveSync CLI daemon (vault-agent user, no deletes)�
                                                                                │
 server.py (mind, 127.0.0.1:3007) ── reads and writes ./vault ──────────────────┘
    ▲ home-nas tunnel: https://mind.rgo.pt/<token>/mcp
-Executor app "mind" ◀── agents (Claude, Codex, ...)
+Executor app "mind" ◀── agents (Claude, Codex, Hermes, ...)
 ```
 
-This is a separate Compose project from `vault-mirror` (which publishing and
-Hermes use) and from CouchDB's `obsidian-livesync`. Its `vault/` folder is also
-the source of the publishing mirror (`vault-publish/mirror_from_agent.sh`, a
-one-way copy every minute), so keep the `livesync` service running.
+This Compose project runs separately from `vault-mirror` and CouchDB's
+`obsidian-livesync`. Keep its `livesync` service running. Every minute,
+`vault-publish/mirror_from_agent.sh` copies `vault/` to `vault-mirror` for
+publishing. The copy is one-way.
 
 ## What agents can do
 
@@ -42,6 +42,32 @@ The token is 48 URL-safe characters, accepted in the path (`/<token>/mcp`,
 which Executor's "Add app from an MCP server" form needs, as it has no header
 field) or as `Authorization: Bearer <token>` on `/mcp`. The server never logs
 paths.
+
+## Hermes on the NAS
+
+Use the personal Executor connection for Markdown. Only edit what Rodrigo
+asks for, including inbox captures. The read-only `/workspace/vault` mount
+follows the publishing mirror and can lag behind.
+
+For an explicitly requested edit to an existing Base or Canvas, Hermes can
+run `mind-files read PATH` and pipe a JSON object with `old` and `new` strings
+to `mind-files replace PATH`. This runs locally through Hermes's existing
+Docker socket in the `mind` container as the sync user. It edits one short,
+unique passage and verifies the NAS file. Executor approvals do not apply
+to this command. Validate the proposed YAML or JSON first and check the
+result on a synced device before claiming it reached that device.
+
+Install `mind-files` as `kraktoos` with mode 0700 under
+`/volume1/docker/hermes/data/bin/`. In the Hermes Compose service, mount
+`./data/bin/mind-files:/usr/local/bin/mind-files:ro`. Keep the publishing
+mirror read-only. Recreate only Hermes when changing its mounts.
+
+The pinned LiveSync CLI skips hidden directories even when a write appears
+to succeed. Stage requested plugin releases outside the vault under
+`/opt/data/staging/obsidian-plugins/<id>/`. Review the source and hashes,
+then install on an Obsidian device. The workstation module in
+`modules/apps/obsidian` controls which plugins sync. Keep device settings
+and credentials out of staging.
 
 ## Files
 
