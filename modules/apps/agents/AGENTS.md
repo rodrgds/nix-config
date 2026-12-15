@@ -21,6 +21,12 @@
 - Use GitHub Issues for work that needs durable tracking, unless the project specifies another tracker. Small tasks can stay in the conversation. Keep issues current and close them when their acceptance criteria are met.
 - Keep upstream skills managed by their installer and unmodified. Put local conventions in project instructions or a local skill.
 
+## Personal notes and tasks
+
+- Use Executor’s `mind` app for my Obsidian notes, personal tasks and decisions. Look up only what’s relevant. Ignore the old vault and its numbering system. I’ll import what I want myself.
+- I usually write things down myself. Only write when I ask, even in the inbox. Change just what I asked for, preserve the surrounding text and formatting, and verify the edit.
+- Match my language and tone. Keep it casual and easy for me to read. Use European Portuguese when writing in Portuguese.
+
 ## Execution
 
 - Run commands directly. Agent shells load the project's Devenv environment automatically. Do not wrap commands in `devenv shell`, `nix develop`, or `direnv exec`; if a tool is missing, name it and stop.
