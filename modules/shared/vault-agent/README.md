@@ -20,8 +20,12 @@ one-way copy every minute), so keep the `livesync` service running.
 ## What agents can do
 
 `server.py` enforces these rules itself; Executor's confirmations are a second
-layer (they only pause when the Executor account asks through the agent or the
-browser, not in Automatic mode).
+layer. Executor's approval mode belongs to each client connection, chosen when
+the client signs in: `browser` pauses the call and returns a link for you to
+approve (it expires after 15 minutes), `native` asks inside clients that
+support form elicitation, and `model` and Automatic let the agent go ahead.
+Hermes reaches this app through its own Executor connection (`mcp_servers.executor`
+in its `config.yaml`), so it should use `browser`.
 
 - Read: `search_notes`, `read_note` (.md, .canvas, .base), `list_notes`,
   `read_daily_notes`. Hidden folders such as `.obsidian` are never served.
@@ -113,8 +117,8 @@ Tests: `python3 -m unittest test_server` in this folder.
 
 6. **Executor**: Add app, From an MCP server, name `mind`, URL
    `https://mind.rgo.pt/<token>/mcp`. Dashboard-added MCP apps ask for
-   approval on tools marked destructive. Set the account's approval mode to
-   ask through the agent (not Automatic) for edits to pause for you.
+   approval on tools marked destructive. Connect each client in `browser` or
+   `native` mode (not `model` or Automatic) for edits to pause for you.
 
 To update the server, install the new `server.py` (root 0644) and
 `docker compose restart mind`. To rotate the token, write a new
