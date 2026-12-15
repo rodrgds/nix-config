@@ -6,7 +6,10 @@ end-to-end encryption). The personal site publishes a small, explicit part of
 it. The private vault and every credential that can read it stay on the NAS.
 
 ```text
-CouchDB ──LiveSync CLI daemon (nas-mirror, read-only)──▶ /volume1/docker/vault-mirror/vault
+CouchDB ◀──LiveSync CLI daemon (vault-agent project)──▶ /volume1/docker/vault-agent/vault
+                                    mirror_from_agent.sh (cron, every minute, one way)
+                                                           ▼
+                                                     /volume1/docker/vault-mirror/vault
                                                            │  (Hermes mounts it :ro)
 publisher.py (cron, every 2 min) ── allowlisted export ──────┘
    │ rsync over SSH, dedicated key, only when the export changed
@@ -123,7 +126,22 @@ Accepted trust: whoever holds the NAS key, or can write `site/` in the vault
 including `html-embed` blocks whose raw HTML and scripts run on rgo.pt. The
 receiver checks shape and size, not intent.
 
-## Read-only mirror
+## Mirror
+
+Since December 2026 the mirror is a one-way file copy of the vault-agent's
+LiveSync folder (`modules/shared/vault-agent`), made every minute by
+`mirror_from_agent.sh` as `vault-sync` from `/etc/crontab`, and the mirror's
+own LiveSync container is stopped (`restart: no`). The read-only daemon could
+not stay live: replication always found something to push, CouchDB refused
+it ("Replication denied"), and the CLI stopped replicating for good, so the
+published site went stale. The copy holds no CouchDB access at all, and it
+gives agents nothing new, since whatever they write reaches CouchDB and would
+reach a mirror anyway. It skips hidden entries and refuses a source without
+`site/` or with fewer than 100 notes, so a broken agent copy cannot empty the
+site. Its log is `vault-mirror/publisher/mirror.log`. The rest of this
+section describes the stopped daemon, kept for its CouchDB user, which
+`backup_couchdb.py` still uses.
+
 
 CouchDB `members` may read **and write** every non-design document of a
 database; membership alone is not read-only. `couchdb-read-only.json` is a
@@ -157,6 +175,7 @@ copy of the `docker` share would cover the dumps too.
 | `render_settings.py` | NAS, once, to write `secrets/settings.json` |
 | `couchdb-read-only.json` | CouchDB, design document of `secondbrain` |
 | `publisher.py` | NAS, `/usr/local/lib/vault-publish/publisher.py`, from cron |
+| `mirror_from_agent.sh` | NAS, `/usr/local/lib/vault-publish/mirror_from_agent.sh` (root 0755), from cron every minute as `vault-sync` |
 | `backup_couchdb.py` | NAS, `/usr/local/lib/vault-publish/backup_couchdb.py`, from cron |
 | `known_hosts` | NAS, pins rgo-vps's host key for the publisher |
 | `receiver.py`, `default.nix` | rgo-vps, through `rebuild vps` |

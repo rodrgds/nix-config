@@ -12,8 +12,10 @@ server.py (mind, 127.0.0.1:3007) ── reads and writes ./vault ─────
 Executor app "mind" ◀── agents (Claude, Codex, ...)
 ```
 
-This is a separate Compose project from the read-only `vault-mirror` (which
-publishing and Hermes use) and from CouchDB's `obsidian-livesync`.
+This is a separate Compose project from `vault-mirror` (which publishing and
+Hermes use) and from CouchDB's `obsidian-livesync`. Its `vault/` folder is also
+the source of the publishing mirror (`vault-publish/mirror_from_agent.sh`, a
+one-way copy every minute), so keep the `livesync` service running.
 
 ## What agents can do
 
