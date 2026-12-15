@@ -69,7 +69,7 @@
   apps.obsidian.enable = true;
   apps.obsidian.liveSync.enable = true;
   apps.screenshot-tools.enable = true;
-  apps.vicu.enable = true;
+  apps.vicu.enable = false;
   apps.wiztree.enable = true;
 
   apps.mpv.enable = true;
