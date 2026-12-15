@@ -86,13 +86,17 @@ Tests: `python3 -m unittest test_server` in this folder.
    done
    cd $P
    python3 -I render_settings.py --password-file $H/agent-pw \
-     --id-key-file $H/agent-idkey --out secrets/settings.json
+     --id-key-file $H/agent-idkey --couchdb-uri http://127.0.0.1:5984 \
+     --out secrets/settings.json
    install -o vault-sync -g vault-sync -m 0400 $H/mind-token secrets/token
    chown vault-sync:vault-sync secrets/settings.json
    rm -rf $H
    ```
 
    `ls -la $P` must show no `+` after the modes (see vault-publish's README).
+   The tailnet name does not connect from inside the NAS, hence the local
+   CouchDB address. Under `sudo sh`, call `/usr/syno/bin/synoacltool` by its
+   full path.
 
 4. **First sync, then start**, as in vault-publish step 5:
 
