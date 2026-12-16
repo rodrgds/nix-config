@@ -62,6 +62,8 @@ in
       "d /var/lib/openfloat/postgres 0700 70 70 -"
       # Uploaded profile pictures; the entrypoint hands it to www-data.
       "d /var/lib/openfloat/storage 0750 root root -"
+      # File sessions, so signing in survives a redeploy (the container is recreated each time).
+      "d /var/lib/openfloat/sessions 0750 root root -"
     ];
 
     environment.systemPackages = [ reseed ];
@@ -107,16 +109,19 @@ in
         CACHE_STORE = "file";
         QUEUE_CONNECTION = "sync";
         BROADCAST_DRIVER = "log";
+        # Mailtrap Email Sending (not the sandbox): the password is the domain's API token.
         MAIL_MAILER = "smtp";
-        MAIL_SCHEME = "smtps";
-        MAIL_HOST = "smtp.purelymail.com";
-        MAIL_PORT = "465";
-        MAIL_USERNAME = "hello@${cfg.domain}";
+        MAIL_HOST = "live.smtp.mailtrap.io";
+        MAIL_PORT = "587";
+        MAIL_USERNAME = "api";
         MAIL_FROM_ADDRESS = "hello@${cfg.domain}";
         MAIL_FROM_NAME = "OpenFloat";
       };
       environmentFiles = [ config.sops.templates.openfloat-env.path ];
-      volumes = [ "/var/lib/openfloat/storage:/var/www/storage/app" ];
+      volumes = [
+        "/var/lib/openfloat/storage:/var/www/storage/app"
+        "/var/lib/openfloat/sessions:/var/www/storage/framework/sessions"
+      ];
       ports = [ "127.0.0.1:${toString port}:80" ];
       dependsOn = [ "openfloat-postgres" ];
       extraOptions = [ "--network=podman" ];
