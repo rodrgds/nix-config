@@ -177,6 +177,9 @@ in
     };
   };
 
+  # Course demo for the LBAW teacher; see modules/services/openfloat.
+  vps.openfloat.enable = true;
+
   vps.n8n.enable = false;
   vps.trndb.enable = false;
   vps.termix.enable = false;

@@ -809,6 +809,51 @@ let
     exec ${personalWebsiteDeploy}
   '';
 
+  # OpenFloat is a course demo: pull the pushed revision, promote it to the
+  # local latest tag the unit runs, and restore the previous image if it is unhealthy.
+  openfloatDeploy = pkgs.writeShellScript "deploy-openfloat" ''
+    set -euo pipefail
+    export PATH=${maintenancePath}:$PATH
+    revision="$1"
+    image=${config.vps.openfloat.image}
+    exec 9>/run/podman-maintenance.lock
+    flock --exclusive 9
+
+    podman pull "$image:$revision"
+    previous="$(podman image inspect "$image:latest" --format '{{.Id}}' 2>/dev/null || true)"
+
+    healthy() {
+      for _ in $(seq 1 60); do
+        curl -fsS http://127.0.0.1:8095/up >/dev/null && return 0
+        sleep 2
+      done
+      return 1
+    }
+
+    podman tag "$image:$revision" "$image:latest"
+    systemctl restart podman-openfloat.service
+    if ! healthy; then
+      journalctl -u podman-openfloat.service -n 120 --no-pager >&2
+      if [ -n "$previous" ]; then
+        podman tag "$previous" "$image:latest"
+        systemctl restart podman-openfloat.service
+        healthy && echo "ROLLBACK_OK openfloat" >&2
+      fi
+      exit 1
+    fi
+    ${cleanupImages}
+    echo "DEPLOY_OK openfloat $revision"
+  '';
+
+  triggerOpenfloatDeploy = pkgs.writeShellScript "trigger-deploy-openfloat" ''
+    set -euo pipefail
+    export PATH=${maintenancePath}:$PATH
+    [ "$#" -eq 1 ] || { echo "expected an OpenFloat payload file" >&2; exit 1; }
+    payload="$(cat -- "$1")"
+    jq -e -f ${./openfloat-payload.jq} <<< "$payload" >/dev/null
+    exec ${openfloatDeploy} "$(jq -r .sha <<< "$payload")"
+  '';
+
   deploymentReceiverConfig = pkgs.writeText "deployment-receiver.json" (
     builtins.toJSON {
       listen_address = "127.0.0.1";
@@ -847,6 +892,14 @@ let
             secret_file = config.sops.secrets.unprompted_deploy_webhook_secret.path;
             handler = "${triggerUnpromptedDeploy}";
           }
+        ]
+        ++ lib.optionals config.vps.openfloat.enable [
+          {
+            name = "openfloat";
+            path = "/hooks/deploy-openfloat";
+            secret_file = config.sops.secrets.openfloat_deploy_webhook_secret.path;
+            handler = "${triggerOpenfloatDeploy}";
+          }
         ];
     }
   );
@@ -871,6 +924,9 @@ in
           ]
           ++ lib.optionals config.vps.montra.enable [
             "montra_deploy_webhook_secret"
+          ]
+          ++ lib.optionals config.vps.openfloat.enable [
+            "openfloat_deploy_webhook_secret"
           ]
         )
         (_: {
