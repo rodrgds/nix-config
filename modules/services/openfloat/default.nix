@@ -102,6 +102,11 @@ in
         DB_SEED_SCHEMA = "false";
         DB_DATABASE = "openfloat";
         DB_USERNAME = "openfloat";
+        # Laravel's defaults use database tables the course schema lacks.
+        SESSION_DRIVER = "file";
+        CACHE_STORE = "file";
+        QUEUE_CONNECTION = "sync";
+        BROADCAST_DRIVER = "log";
         MAIL_MAILER = "smtp";
         MAIL_SCHEME = "smtps";
         MAIL_HOST = "smtp.purelymail.com";
