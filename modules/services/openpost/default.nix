@@ -476,7 +476,12 @@ in
         (if isCloud then "web" else "all")
       ];
 
-      environment = openpostApplicationEnvironment;
+      environment =
+        openpostApplicationEnvironment
+        // lib.optionalAttrs isCloud {
+          # Only the hash of the private signup link belongs in the Nix store.
+          OPENPOST_HOSTED_SIGNUP_LINK_SHA256 = "8045815b0b1bb35d5a10328cbb1871826b31d852fdc6fddb255568f109a89976";
+        };
       environmentFiles =
         openpostApplicationEnvironmentFiles ++ lib.optional isCloud "/var/lib/openpost/country/web.env";
 
