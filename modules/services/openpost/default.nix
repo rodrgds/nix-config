@@ -254,32 +254,15 @@ let
   stopManagedContainer =
     name:
     pkgs.writeShellScript "stop-${name}" ''
-      set -euo pipefail
-      if ${pkgs.podman}/bin/podman container exists ${lib.escapeShellArg name}; then
-        # Podman 5.8 can leave its transient systemd timer loaded after this
-        # update, and can return 1 when disabling a timer with an in-flight
-        # probe. Continue to the explicit unit cleanup and container stop; those
-        # operations determine whether the managed service actually stopped.
-        ${pkgs.podman}/bin/podman update --health-interval=disable ${lib.escapeShellArg name} >/dev/null || true
-        read -r container_id < /run/${name}/ctr-id
-        [[ "$container_id" =~ ^[0-9a-f]{64}$ ]] || {
-          echo "invalid ${name} container ID" >&2
-          exit 1
-        }
-        for unit_type in timer service; do
-          while read -r unit _; do
-            [ -n "$unit" ] || continue
-            ${pkgs.systemd}/bin/systemctl stop "$unit" || true
-            if [ "$unit_type" = service ]; then
-              ${pkgs.systemd}/bin/systemctl reset-failed "$unit" || true
-            fi
-          done < <(
-            ${pkgs.systemd}/bin/systemctl list-units \
-              --all --plain --no-legend "$container_id-*.$unit_type"
-          )
-        done
-      fi
-      ${pkgs.podman}/bin/podman stop --ignore --cidfile=/run/${name}/ctr-id
+      export PATH=${
+        lib.makeBinPath [
+          pkgs.podman
+          pkgs.systemd
+          pkgs.coreutils
+        ]
+      }
+      set -- ${lib.escapeShellArg name} /run/${name}/ctr-id
+      ${builtins.readFile ./stop-container.sh}
     '';
 
   openpostOpsAlert = pkgs.writeShellScript "openpost-ops-alert" ''
@@ -792,11 +775,21 @@ in
       };
     };
 
+    # Restart with the new ExecStop so fixes to container shutdown also
+    # apply on the switch that installs them.
     systemd.services.podman-openpost = {
+      stopIfChanged = false;
       restartTriggers = lib.optionals isCloud [ databaseRoles ];
       after = lib.optionals isCloud [ "openpost-postgres-credential-reconcile.service" ];
       requires = lib.optionals isCloud [ "openpost-postgres-credential-reconcile.service" ];
       serviceConfig = {
+        # Both cloud roles rebuild the same monthly usage counters at startup.
+        # Let the web process finish before systemd starts the worker.
+        ExecStartPost = lib.mkIf isCloud (
+          lib.mkAfter [
+            "${pkgs.curl}/bin/curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 --retry-max-time 60 --max-time 3 --output /dev/null http://127.0.0.1:${toString openpostHostPort}/api/v1/ready"
+          ]
+        );
         ExecStop = lib.mkForce "${stopManagedContainer "openpost"}";
         ExecStopPost = lib.mkAfter [ config.services.podman.healthUnitCleanupCommand ];
         TimeoutStopSec = lib.mkForce 120;
@@ -805,8 +798,12 @@ in
     };
 
     systemd.services.podman-openpost-worker = lib.mkIf isCloud {
+      stopIfChanged = false;
       restartTriggers = [ databaseRoles ];
-      after = [ "openpost-postgres-credential-reconcile.service" ];
+      after = [
+        "openpost-postgres-credential-reconcile.service"
+        "podman-openpost.service"
+      ];
       requires = [ "openpost-postgres-credential-reconcile.service" ];
       serviceConfig = {
         ExecStop = lib.mkForce "${stopManagedContainer "openpost-worker"}";
@@ -816,6 +813,7 @@ in
       unitConfig.OnFailure = [ "openpost-ops-alert@%n.service" ];
     };
 
+    systemd.services.podman-openpost-postgres.stopIfChanged = false;
     systemd.services.podman-openpost-postgres.serviceConfig = {
       ExecStop = lib.mkForce "${stopManagedContainer "openpost-postgres"}";
       ExecStopPost = lib.mkAfter [ config.services.podman.healthUnitCleanupCommand ];
