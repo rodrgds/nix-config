@@ -33,6 +33,15 @@
     ".claudeAugusta" = "https://mcp.executor.sh/mcp";
   };
 
+  # Antigravity shares one ~/.gemini/config/mcp_config.json across standalone
+  # `agy` and both T3 Code Antigravity providers, so configure both Executors
+  # explicitly. Use distinct URLs because Antigravity keys OAuth tokens in
+  # `mcp_oauth_tokens.json` by URL rather than server name.
+  apps.antigravity.mcpServers = {
+    executor-personal = "https://executor.sh/rodrigo-dias/mcp";
+    executor-augusta = "https://mcp.executor.sh/mcp";
+  };
+
   apps.virtualization.enable = false;
   # iOS work uses Xcode and its simulators; Android lives on rgo-desktop.
   apps.android-studio.enable = false;
