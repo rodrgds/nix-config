@@ -123,6 +123,7 @@ in
       OPENPOST_TRUSTED_PROXY_CIDRS = lib.concatStringsSep "," ([ "10.88.0.1/32" ] ++ cloudflareIps);
       OPENPOST_LINK_SHARED_HOST = "link.openpo.st";
       OPENPOST_LINK_CNAME = "links.openpo.st";
+      OPENPOST_ZERNIO_INSTANCE_PLATFORMS = "tiktok,instagram,facebook,threads,whatsapp,googlebusiness,pinterest";
       # MCP file-picker uploads go to a DNS-only host so files over
       # Cloudflare's 100 MB request-body limit still reach the server.
       OPENPOST_UPLOAD_URL = "https://upload.openpo.st";
