@@ -23,9 +23,13 @@
   profiles.agentWorkstation.enable = true;
 
   # T3 Code runs Claude with these as CLAUDE_CONFIG_DIR: personal and
-  # Augusta subscriptions, each signed in to its own Executor account.
+  # Augusta subscriptions. .claudeRody configures both Executors explicitly
+  # (`executor-personal` and `executor-augusta`), each signed in separately.
   apps.claude.profiles = {
-    ".claudeRody" = "https://mcp.executor.sh/mcp";
+    ".claudeRody" = {
+      executor-personal = "https://mcp.executor.sh/mcp";
+      executor-augusta = "https://mcp.executor.sh/mcp";
+    };
     ".claudeAugusta" = "https://mcp.executor.sh/mcp";
   };
 

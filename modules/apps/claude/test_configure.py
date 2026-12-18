@@ -144,6 +144,40 @@ class ClaudeConfigurationTests(unittest.TestCase):
         )
         self.assertFalse((profile / ".claude").exists())
 
+    def test_profile_supports_multiple_managed_executors(self):
+        profile = self.home / ".claudeRody"
+        profile.mkdir()
+        state = {
+            "oauthAccount": {"accountUuid": "personal"},
+            "mcpServers": {"custom": {"command": "custom-mcp"}},
+        }
+        (profile / ".claude.json").write_text(json.dumps(state))
+        cloud = {"type": "http", "url": "https://mcp.executor.sh/mcp"}
+        multi_config = self.root / "multi.json"
+        multi_config.write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "executor-personal": cloud,
+                        "executor-augusta": cloud,
+                    }
+                }
+            )
+        )
+
+        self.configure(profile, multi_config)
+
+        result = json.loads((profile / ".claude.json").read_text())
+        self.assertEqual(result["oauthAccount"], state["oauthAccount"])
+        self.assertEqual(
+            result["mcpServers"],
+            {
+                "custom": {"command": "custom-mcp"},
+                "executor-personal": cloud,
+                "executor-augusta": cloud,
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

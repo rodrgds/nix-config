@@ -3,7 +3,7 @@ shared_skills=$2
 managed_config=$3
 managed_settings=$4
 # The rest are CLAUDE_CONFIG_DIR profiles, each followed by its own managed
-# config (one Executor account per profile). A profile keeps .claude.json,
+# config (one or more MCP servers per profile). A profile keeps .claude.json,
 # settings.json and skills at its own top level.
 shift 4
 

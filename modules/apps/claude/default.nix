@@ -11,21 +11,25 @@ let
   toolchain = config.apps.javascript-toolchain;
   claudeBin = "${toolchain.npm.binDir}/claude";
   executorConfig =
-    name: url:
+    name: servers:
     pkgs.writeText name (
       builtins.toJSON {
-        mcpServers.executor = {
+        mcpServers = lib.mapAttrs (_: url: {
           type = "http";
           inherit url;
-        };
+        }) servers;
       }
     );
-  managedConfig = executorConfig "claude-code-config.json" "https://executor.sh/rodrigo-dias/mcp";
+  normalizeProfileServers =
+    servers: if builtins.isString servers then { executor = servers; } else servers;
+  managedConfig = executorConfig "claude-code-config.json" {
+    executor = "https://executor.sh/rodrigo-dias/mcp";
+  };
   # Each CLAUDE_CONFIG_DIR profile, then its managed config.
   profileArguments = lib.concatStringsSep " " (
     lib.mapAttrsToList (
-      folder: url:
-      "${lib.escapeShellArg "${constants.homeDir}/${folder}"} ${executorConfig "claude-code-profile-config.json" url}"
+      folder: servers:
+      "${lib.escapeShellArg "${constants.homeDir}/${folder}"} ${executorConfig "claude-code-profile-config.json" (normalizeProfileServers servers)}"
     ) cfg.profiles
   );
   # Attribution lands in commit trailers, PR bodies and session links. Empty
@@ -53,15 +57,21 @@ in
   options.apps.claude = {
     enable = lib.mkEnableOption "Enable Claude";
     profiles = lib.mkOption {
-      type = lib.types.attrsOf lib.types.str;
+      type = lib.types.attrsOf (lib.types.either lib.types.str (lib.types.attrsOf lib.types.str));
       default = { };
       example = {
         ".claudeWork" = "https://mcp.executor.sh/mcp";
+        ".claudePersonal" = {
+          executor-personal = "https://mcp.executor.sh/mcp";
+          executor-work = "https://mcp.executor.sh/mcp";
+        };
       };
       description = ''
-        CLAUDE_CONFIG_DIR folders under home, each with its Executor MCP
-        address. Each gets Executor, the managed settings and the shared
-        skills; the Executor account is chosen when signing in from it.
+        CLAUDE_CONFIG_DIR folders under home, each mapped to either a single
+        Executor MCP address (registered as `executor`) or an attribute set of
+        MCP server names to HTTP URLs. Each gets its managed MCP servers, the
+        managed settings, and the shared skills; the Executor account for each
+        server is chosen when signing in from that profile.
       '';
     };
   };
