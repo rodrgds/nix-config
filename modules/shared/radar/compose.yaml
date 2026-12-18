@@ -1,0 +1,113 @@
+# Synology Container Manager project: /volume1/docker/radar
+# Aggregates exception-only "Worry About" signals across rgo-nas, rgo-vps,
+# media services, Immich, PinePods, Vikunja, GitHub, Tailscale, the rgo.pt
+# Payload sync health, and public HTTPS checks into a single JSON feed served on 127.0.0.1:3008 for the home-nas tunnel
+# (radar.rgo.pt) and consumed by Obsidian Paper Planner's Day mode.
+#
+# Security:
+# - `docker-proxy` is strictly GET-only (POST=0, CONTAINERS=1) on a private
+#   bridge network; it never reuses Drydock's write-capable proxy or Hermes.
+# - `radar` runs non-root with a read-only rootfs and drops all capabilities.
+name: radar
+
+services:
+  docker-proxy:
+    image: lscr.io/linuxserver/socket-proxy@sha256:ba211325155c463a1a6e6a038c928f21447a8e60ce02ecf41302047974097e84
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: "1"
+      INFO: "1"
+      POST: "0"
+      ALLOW_START: "0"
+      ALLOW_STOP: "0"
+      ALLOW_RESTARTS: "0"
+      AUTH: "0"
+      SECRETS: "0"
+      EXEC: "0"
+      IMAGES: "0"
+      NETWORKS: "0"
+      VOLUMES: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - radar-internal
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:2375/version"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    pids_limit: 32
+
+  radar:
+    image: python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d
+    restart: unless-stopped
+    user: "${RADAR_UID:?set in .env}:${RADAR_GID:?set in .env}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - python3
+      - -I
+      - /app/server.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3008"
+      - --token-file
+      - /run/secrets/token
+      - --nas-facts
+      - /state/host-facts.json
+      - --max-workers
+      - "6"
+      - --probe-timeout
+      - "60"
+    env_file:
+      - ./secrets/radar.env
+    environment:
+      DOCKER_PROXY_URL: http://docker-proxy:2375
+    ports:
+      - "127.0.0.1:3008:3008"
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./state:/state:ro
+      - ./secrets/token:/run/secrets/token:ro
+    networks:
+      - radar-internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      # cms.rgo.pt answers tailnet peers only; reach it over Tailscale (rgo-vps)
+      # with the real hostname so TLS still verifies.
+      - "cms.rgo.pt:100.69.139.47"
+    depends_on:
+      - docker-proxy
+    # The server answers /healthz before the first poll finishes; it reports
+    # 503 once polls stop (no curl in the image, so use Python).
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -I
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3008/healthz', timeout=5).status == 200 else 1)"
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  radar-internal:
+    driver: bridge

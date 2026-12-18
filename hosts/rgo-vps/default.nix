@@ -17,6 +17,7 @@ in
     ./disko.nix
     ../../modules/shared/nas-backup
     ../../modules/shared/vault-publish
+    ../../modules/shared/radar
   ];
 
   networking.hostName = "rgo-vps";
@@ -192,6 +193,11 @@ in
   vps.glances = {
     enable = true;
     bindAddress = "100.69.139.47";
+  };
+
+  vps.radarFacts = {
+    enable = true;
+    bindAddress = tailscaleIPv4;
   };
 
   apps.bash.enable = true;
