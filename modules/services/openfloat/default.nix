@@ -61,9 +61,9 @@ in
       "d /var/lib/openfloat 0750 root root -"
       "d /var/lib/openfloat/postgres 0700 70 70 -"
       # Uploaded profile pictures; the entrypoint hands it to www-data.
-      "d /var/lib/openfloat/storage 0750 root root -"
+      "d /var/lib/openfloat/storage 0750 33 33 -"
       # File sessions, so signing in survives a redeploy (the container is recreated each time).
-      "d /var/lib/openfloat/sessions 0750 root root -"
+      "d /var/lib/openfloat/sessions 0750 33 33 -"
     ];
 
     environment.systemPackages = [ reseed ];
