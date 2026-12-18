@@ -28,12 +28,15 @@ Hermes reaches this app through its own Executor connection (`mcp_servers.execut
 in its `config.yaml`), so it should use `browser`.
 
 - Read: `search_notes`, `read_note` (.md, .canvas, .base), `list_notes`,
+  `read_quarters` (`quarters/YYYY-Q#.md` with progress counts),
   `read_daily_notes`. Hidden folders such as `.obsidian` are never served.
 - `add_to_inbox`: create a note in `inbox/`, or append to one there (for
   example `inbox/Ideas.md`). No confirmation.
-- `append_to_note`, `replace_in_note` (one exact passage, never most of a
-  note), `create_note` (never over an existing note): marked destructive, so
-  Executor asks first.
+- `add_quarter_goal` (adds a `- [ ]` goal to `quarters/YYYY-Q#.md`, creating it
+  if missing), `add_daily_entry` (adds a task, `#focus` task, or line to
+  `daily/YYYY-MM-DD.md`, creating it if missing), `append_to_note`,
+  `replace_in_note` (one exact passage, never most of a note), `create_note`
+  (never over an existing note): marked destructive, so Executor asks first.
 - Nothing deletes, renames or rewrites a note whole, and only `.md` files are
   written. The `vault-agent` CouchDB user is also refused any delete by
   `couchdb-agent-rules.json`, so even a misbehaving daemon cannot remove notes.

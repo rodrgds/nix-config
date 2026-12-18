@@ -40,18 +40,28 @@ INBOX = 'inbox'
 INSTRUCTIONS = """\
 This is Rodrigo's Obsidian vault (2ndbrain). It syncs to his devices.
 
-Layout: daily/YYYY-MM-DD.md are daily notes (one task or line per entry, \
-"- [ ]" tasks); Recurring.md holds rules like "- [ ] Workout @ daily" that \
-fill daily notes; inbox/ is where new things land, and inbox/Ideas.md is a \
-running list of ideas; notes/ holds kept notes; site/ is his published \
-website (posts, pages); bases/ holds Obsidian Bases views. Tags: #person for \
-a note about a person, #trip for a trip. Links are [[Note name]].
+Layout:
+- quarters/YYYY-Q#.md: quarterly goals (Paper Planner Year view, 12-week year), \
+one "- [ ] goal" per line. Use read_quarters and add_quarter_goal.
+- daily/YYYY-MM-DD.md: daily notes (Paper Planner Week view), one entry per line \
+("- [ ] task" or plain note). Tasks tagged #focus are that week's focus. Use \
+read_daily_notes and add_daily_entry.
+- daily/Recurring.md: recurring rules like "- [ ] Workout + creatine @ daily" \
+that fill daily notes.
+- inbox/: uncategorized captures only, and inbox/Ideas.md is a running list of \
+ideas. Use add_to_inbox (no confirmation needed). Never put quarterly goals or \
+dated/focus tasks in inbox/.
+- notes/: kept notes. Tags: #person for a person, #trip for a trip. Links are [[Note name]].
+- site/: published personal website (posts, pages).
+- bases/: Obsidian Bases views (Notes.base, People.base, Trips.base).
 
-Editing: do only what he asked, as small as possible. Use add_to_inbox for \
-captures and new ideas (no confirmation needed). Every other change asks him \
-first: prefer append_to_note or a small replace_in_note over anything larger, \
-keep his wording, never reorganise or reformat his notes, and say what you \
-changed. Nothing can be deleted or rewritten whole."""
+Editing: do only what he asked, as small as possible. Use the specific tool for \
+the destination (add_quarter_goal for quarterly goals, add_daily_entry for daily \
+tasks/notes/#focus, add_to_inbox for uncategorized captures/ideas). Outside \
+inbox/, every write asks him first: prefer targeted edits (add_quarter_goal, \
+add_daily_entry, append_to_note, replace_in_note), keep his wording, never \
+reorganise or reformat his notes, and say what you changed. Nothing can be \
+deleted or rewritten whole."""
 
 
 class ToolError(Exception):
@@ -166,13 +176,82 @@ class Vault:
         while day <= last:
             path = 'daily/%s.md' % day.isoformat()
             try:
-                out.append({'date': day.isoformat(), 'text': self.read(path)})
+                out.append({'date': day.isoformat(), 'path': path, 'text': self.read(path)})
             except ToolError:
                 pass
             day += datetime.timedelta(days=1)
-        return {'notes': out}
+        today = datetime.date.today()
+        return {'today': today.isoformat(), 'current_quarter': quarter_label(today), 'notes': out}
+
+    def quarters(self, year=None, quarter=None):
+        today = datetime.date.today()
+        yr = parse_year(year if year is not None else today.year)
+        qs = [parse_quarter(quarter)] if quarter is not None else [1, 2, 3, 4]
+        out = []
+        for q in qs:
+            path = 'quarters/%d-Q%d.md' % (yr, q)
+            try:
+                text = self.read(path)
+                exists = True
+            except ToolError:
+                text = ''
+                exists = False
+            goals, done, total = parse_goals(text)
+            out.append({
+                'quarter': q,
+                'path': path,
+                'exists': exists,
+                'done': done,
+                'total': total,
+                'goals': goals,
+                'text': text,
+            })
+        return {'today': today.isoformat(), 'current_quarter': quarter_label(today), 'year': yr, 'quarters': out}
 
     # Writing ---------------------------------------------------------------
+
+    def add_quarter_goal(self, year, quarter, goal):
+        yr = parse_year(year)
+        q = parse_quarter(quarter)
+        clean = single_line(goal, 'goal')
+        clean = re.sub(r'^\s*[-*+]\s+(?:\[[^\]]\]\s*)?', '', clean).strip()
+        if not clean:
+            raise ToolError('goal is required')
+        line = '- [ ] %s' % clean
+        path = 'quarters/%d-Q%d.md' % (yr, q)
+        with self.lock:
+            full = self.writable(path, must_exist=False)
+            if os.path.isfile(full):
+                existing = self.read(path)
+                if has_entry(existing, line):
+                    return {'path': path, 'goal': line, 'already_present': True}
+                self.write(full, appended(existing, line))
+                return {'path': path, 'goal': line, 'appended': True}
+            self.write(full, line + '\n')
+        return {'path': path, 'goal': line, 'created': True}
+
+    def add_daily_entry(self, date, text, task=True, focus=False):
+        day = parse_date(date)
+        clean = single_line(text, 'text')
+        is_focus = bool(focus)
+        is_task = True if is_focus else (True if task is None else bool(task))
+        if is_task and not re.match(r'^[-*+]\s+', clean):
+            clean = '- [ ] %s' % clean
+        elif is_focus and not re.match(r'^[-*+]\s+\[[^\]]\]\s*', clean):
+            clean = '- [ ] %s' % re.sub(r'^[-*+]\s+', '', clean)
+        if is_focus and not FOCUS_RE.search(clean):
+            clean = '%s #focus' % clean
+        path = 'daily/%s.md' % day.isoformat()
+        with self.lock:
+            full = self.writable(path, must_exist=False)
+            if os.path.isfile(full):
+                existing = self.read(path)
+                if has_entry(existing, clean):
+                    return {'path': path, 'entry': clean, 'already_present': True}
+                self.write(full, appended(existing, clean))
+                return {'path': path, 'entry': clean, 'appended': True}
+            self.write(full, clean + '\n')
+        return {'path': path, 'entry': clean, 'created': True}
 
     def writable(self, path, must_exist):
         if not isinstance(path, str) or not path.strip().endswith('.md'):
@@ -270,9 +349,93 @@ def parse_date(value):
         raise ToolError('dates are YYYY-MM-DD: %s' % value)
 
 
+def parse_year(value):
+    try:
+        year = int(value)
+    except (TypeError, ValueError):
+        raise ToolError('year must be a 4-digit year, e.g. 2027')
+    if year < 2000 or year > 2100:
+        raise ToolError('year must be between 2000 and 2100')
+    return year
+
+
+def parse_quarter(value):
+    if isinstance(value, str):
+        m = re.fullmatch(r'\s*[qQ]?\s*([1-4])\s*', value)
+        if m:
+            return int(m.group(1))
+    try:
+        q = int(value)
+    except (TypeError, ValueError):
+        raise ToolError('quarter must be 1, 2, 3 or 4')
+    if q not in (1, 2, 3, 4):
+        raise ToolError('quarter must be 1, 2, 3 or 4')
+    return q
+
+
+def quarter_label(day):
+    return '%d-Q%d' % (day.year, (day.month - 1) // 3 + 1)
+
+
+FOCUS_RE = re.compile(r'(^|\s)#focus(?=$|[\s.,;:!?)])', re.IGNORECASE)
+TASK_RE = re.compile(r'^\s*[-*+]\s+\[([^\]]?)\]\s*(.*)$')
+
+
+def single_line(text, label):
+    if not isinstance(text, str):
+        raise ToolError('%s is required' % label)
+    clean = re.sub(r'\s+', ' ', text).strip()
+    if not clean:
+        raise ToolError('%s is required' % label)
+    if len(clean.encode('utf-8')) > MAX_WRITE:
+        raise ToolError('%s is larger than %d bytes' % (label, MAX_WRITE))
+    return clean
+
+
+def entry_key(raw):
+    line = raw.strip()
+    m = TASK_RE.match(line)
+    if m:
+        return ('- [ ] ' + m.group(2).strip()).lower()
+    return line.lower()
+
+
+def body_lines(text):
+    lines = text.splitlines()
+    start = 0
+    if lines and lines[0].strip() == '---':
+        for i in range(1, len(lines)):
+            if lines[i].strip() in ('---', '...'):
+                start = i + 1
+                break
+    return [line.rstrip('\r') for line in lines[start:] if line.strip()]
+
+
+def parse_goals(text):
+    goals = []
+    done = 0
+    total = 0
+    for line in body_lines(text):
+        m = TASK_RE.match(line)
+        if m:
+            checked = m.group(1) != ' '
+            total += 1
+            if checked:
+                done += 1
+            goals.append({'text': m.group(2).strip(), 'done': checked, 'raw': line})
+        else:
+            goals.append({'text': line.strip(), 'done': False, 'raw': line})
+    return goals, done, total
+
+
+def has_entry(existing, line):
+    target = entry_key(line)
+    return any(entry_key(other) == target for other in body_lines(existing))
+
+
 def safe_name(name):
     name = re.sub(r'[\\/:*?"<>|#^\[\]\x00-\x1f]', ' ', name)
-    return re.sub(r'\s+', ' ', name).strip().lstrip('.').strip()
+    return re.sub(r'\s+', ' ', name).strip(' .')
 
 
 def checked_text(text):
@@ -296,6 +459,7 @@ def schema(properties, required=()):
 
 STR = {'type': 'string'}
 INT = {'type': 'integer'}
+BOOL = {'type': 'boolean'}
 READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False}
 ASKS = {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': False, 'openWorldHint': False}
 
@@ -304,47 +468,84 @@ TOOLS = [
         'name': 'search_notes',
         'description': 'Find notes containing all the words of a query (case-insensitive), in their text or path. '
                        'Returns paths and matching lines, best first.',
-        'inputSchema': schema({'query': STR, 'folder': {**STR, 'description': 'Limit to a folder, e.g. "daily"'},
+        'inputSchema': schema({'query': STR, 'folder': {**STR, 'description': 'Limit to a folder, e.g. "quarters", "daily", "notes", "inbox"'},
                                'limit': {**INT, 'description': 'Default 20, at most 100'}}, ['query']),
         'annotations': {'title': 'Search notes', **READ_ONLY},
         'run': lambda v, a: v.search(a.get('query'), a.get('folder', ''), a.get('limit', 20)),
     },
     {
         'name': 'read_note',
-        'description': 'Read a note (.md), canvas or base by its vault path, e.g. "inbox/Ideas.md".',
+        'description': 'Read a note (.md), canvas or base by its vault path, e.g. "quarters/2027-Q2.md", "daily/Recurring.md", or "inbox/Ideas.md".',
         'inputSchema': schema({'path': STR}, ['path']),
         'annotations': {'title': 'Read a note', **READ_ONLY},
         'run': lambda v, a: {'path': a.get('path'), 'text': v.read(a.get('path'))},
     },
     {
         'name': 'list_notes',
-        'description': 'List notes in a folder (and its subfolders), by name or most recently modified first.',
+        'description': 'List notes in a folder (and its subfolders), e.g. "quarters", "daily", "inbox", "notes", "site", "bases", '
+                       'by name or most recently modified first.',
         'inputSchema': schema({'folder': STR, 'sort': {'type': 'string', 'enum': ['name', 'modified']},
                                'limit': {**INT, 'description': 'Default 200'}}),
         'annotations': {'title': 'List notes', **READ_ONLY},
         'run': lambda v, a: v.list(a.get('folder', ''), a.get('sort', 'name'), a.get('limit', 200)),
     },
     {
+        'name': 'read_quarters',
+        'description': 'Read Rodrigo\'s quarterly goals (quarters/YYYY-Q#.md) for a year or a single quarter, '
+                       'with done/total progress counts and today\'s date. Use this whenever asked about goals or quarters.',
+        'inputSchema': schema({'year': {**INT, 'description': '4-digit year, e.g. 2027 (defaults to current year)'},
+                               'quarter': {**INT, 'description': 'Optional quarter 1 to 4 (omit to read all four quarters)'}}),
+        'annotations': {'title': 'Read quarterly goals', **READ_ONLY},
+        'run': lambda v, a: v.quarters(a.get('year'), a.get('quarter')),
+    },
+    {
         'name': 'read_daily_notes',
-        'description': 'Read the daily notes from start to end (YYYY-MM-DD, at most 62 days). Days without a note are skipped.',
+        'description': 'Read daily notes (daily/YYYY-MM-DD.md) from start to end (YYYY-MM-DD, at most 62 days), '
+                       'including daily tasks and #focus weekly focus tasks. Days without a note are skipped.',
         'inputSchema': schema({'start': STR, 'end': STR}, ['start']),
         'annotations': {'title': 'Read daily notes', **READ_ONLY},
         'run': lambda v, a: v.daily(a.get('start'), a.get('end')),
     },
     {
+        'name': 'add_quarter_goal',
+        'description': 'Add a goal ("- [ ] ...") to a quarter note (quarters/YYYY-Q#.md), creating the quarter note if needed '
+                       'and skipping duplicates. ALWAYS use this for quarterly goals instead of add_to_inbox. Asks the owner first.',
+        'inputSchema': schema({'year': {**INT, 'description': '4-digit year, e.g. 2027'},
+                               'quarter': {**INT, 'description': 'Quarter number 1 to 4'},
+                               'goal': {**STR, 'description': 'One-line goal text (without "- [ ] ")'}},
+                              ['year', 'quarter', 'goal']),
+        'annotations': {'title': 'Add a quarterly goal', **ASKS},
+        'run': lambda v, a: v.add_quarter_goal(a.get('year'), a.get('quarter'), a.get('goal')),
+    },
+    {
+        'name': 'add_daily_entry',
+        'description': 'Add a task, weekly #focus task, or note line to a daily note (daily/YYYY-MM-DD.md), '
+                       'creating the daily note if needed and skipping duplicates. ALWAYS use this for dated tasks, reminders, '
+                       'or weekly focus instead of add_to_inbox. Asks the owner first.',
+        'inputSchema': schema({'date': {**STR, 'description': 'YYYY-MM-DD'},
+                               'text': {**STR, 'description': 'One-line task or note text'},
+                               'task': {**BOOL, 'description': 'Format as a "- [ ] " task (default true)'},
+                               'focus': {**BOOL, 'description': 'Tag as #focus for that week\'s focus (default false)'}},
+                              ['date', 'text']),
+        'annotations': {'title': 'Add a daily entry', **ASKS},
+        'run': lambda v, a: v.add_daily_entry(a.get('date'), a.get('text'), a.get('task', True), a.get('focus', False)),
+    },
+    {
         'name': 'add_to_inbox',
-        'description': 'Capture something in inbox/: a new note named after its first line, or, with note, '
-                       'appended to that inbox note (e.g. note "Ideas" for inbox/Ideas.md). '
-                       'Never changes anything else. No confirmation needed.',
+        'description': 'Capture an uncategorized thought or idea in inbox/: a new note named after its first line, or, with note, '
+                       'appended to that inbox note (e.g. note "Ideas" for inbox/Ideas.md). No confirmation needed. '
+                       'Do NOT use for quarterly goals (use add_quarter_goal), daily tasks or weekly #focus (use add_daily_entry), '
+                       'or edits to existing notes.',
         'inputSchema': schema({'text': {**STR, 'description': 'Markdown to add'},
-                               'note': {**STR, 'description': 'Name of an inbox note to append to'}}, ['text']),
+                               'note': {**STR, 'description': 'Name of an inbox note to append to, e.g. "Ideas"'}}, ['text']),
         'annotations': {'title': 'Add to inbox', 'readOnlyHint': False, 'destructiveHint': False,
                         'idempotentHint': False, 'openWorldHint': False},
         'run': lambda v, a: v.add_to_inbox(a.get('text'), a.get('note')),
     },
     {
         'name': 'append_to_note',
-        'description': 'Add text to the end of an existing note. Asks the owner first.',
+        'description': 'Add text to the end of an existing note outside inbox/. '
+                       'For quarterly goals use add_quarter_goal; for daily tasks/entries use add_daily_entry. Asks the owner first.',
         'inputSchema': schema({'path': STR, 'text': STR}, ['path', 'text']),
         'annotations': {'title': 'Append to a note', **ASKS},
         'run': lambda v, a: v.append(a.get('path'), a.get('text')),
@@ -352,15 +553,16 @@ TOOLS = [
     {
         'name': 'replace_in_note',
         'description': 'Replace one exact passage of a note (old_text must appear exactly once; keep it short). '
-                       'For small, targeted edits only. Asks the owner first.',
+                       'Use for small targeted edits such as ticking off a task or goal ("- [ ] X" to "- [x] X"), '
+                       'changing goal wording, or editing daily/Recurring.md. Asks the owner first.',
         'inputSchema': schema({'path': STR, 'old_text': STR, 'new_text': STR}, ['path', 'old_text', 'new_text']),
         'annotations': {'title': 'Edit a note', **ASKS},
         'run': lambda v, a: v.replace(a.get('path'), a.get('old_text'), a.get('new_text')),
     },
     {
         'name': 'create_note',
-        'description': 'Create a new note outside the inbox, e.g. "notes/Ana.md" with tag #person. '
-                       'Fails if it exists. Asks the owner first.',
+        'description': 'Create a new kept note outside inbox/, e.g. "notes/Ana.md" with tag #person. '
+                       'Fails if it exists. For quarterly goals use add_quarter_goal; for daily notes use add_daily_entry. Asks the owner first.',
         'inputSchema': schema({'path': STR, 'text': STR}, ['path', 'text']),
         'annotations': {'title': 'Create a note', **ASKS},
         'run': lambda v, a: v.create(a.get('path'), a.get('text')),
@@ -383,7 +585,7 @@ def handle(vault, message):
         return result(mid, {
             'protocolVersion': asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
             'capabilities': {'tools': {'listChanged': False}},
-            'serverInfo': {'name': 'mind', 'title': "Rodrigo's vault", 'version': '1.0.0'},
+            'serverInfo': {'name': 'mind', 'title': "Rodrigo's vault", 'version': '1.1.0'},
             'instructions': INSTRUCTIONS,
         })
     if method == 'ping':

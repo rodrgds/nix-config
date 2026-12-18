@@ -59,11 +59,52 @@ class VaultTest(unittest.TestCase):
     def test_inbox_appends_to_an_inbox_note_and_creates_new_ones(self):
         self.call('add_to_inbox', text='- Paper notebook OS', note='Ideas')
         self.assertEqual(self.get('inbox/Ideas.md'), '- Fully agentic OS\n- Paper notebook OS\n')
-        made = self.call('add_to_inbox', text='Call the bank about the card\nbefore Friday')['structuredContent']
+        made = self.call('add_to_inbox', text='Call the bank about the card.\nbefore Friday')['structuredContent']
         self.assertEqual(made['path'], 'inbox/Call the bank about the card.md')
-        again = self.call('add_to_inbox', text='Call the bank about the card')['structuredContent']
+        again = self.call('add_to_inbox', text='Call the bank about the card.')['structuredContent']
         self.assertNotEqual(again['path'], made['path'])
-        self.assertEqual(self.get(made['path']), 'Call the bank about the card\nbefore Friday\n')
+        self.assertEqual(self.get(made['path']), 'Call the bank about the card.\nbefore Friday\n')
+
+    def test_quarters_read_and_add_goal(self):
+        self.put('quarters/2027-Q1.md', '- [x] Muscle up\n- [ ] Handstand\n')
+        yr = self.call('read_quarters', year=2027)['structuredContent']
+        self.assertEqual(yr['year'], 2027)
+        self.assertEqual(len(yr['quarters']), 4)
+        self.assertEqual((yr['quarters'][0]['done'], yr['quarters'][0]['total']), (1, 2))
+        self.assertFalse(yr['quarters'][1]['exists'])
+
+        # Creates a missing quarter note and formats as a task.
+        made = self.call('add_quarter_goal', year=2027, quarter=2, goal='Reach 2k stars on OpenPost')['structuredContent']
+        self.assertEqual(made['path'], 'quarters/2027-Q2.md')
+        self.assertTrue(made['created'])
+        self.assertEqual(self.get('quarters/2027-Q2.md'), '- [ ] Reach 2k stars on OpenPost\n')
+
+        # Appends cleanly and skips case-insensitive duplicates.
+        dup = self.call('add_quarter_goal', year=2027, quarter=2, goal='- [ ] reach 2k stars on openpost')['structuredContent']
+        self.assertTrue(dup['already_present'])
+        self.assertEqual(self.get('quarters/2027-Q2.md'), '- [ ] Reach 2k stars on OpenPost\n')
+
+        more = self.call('add_quarter_goal', year=2027, quarter=2, goal='Run a half marathon')['structuredContent']
+        self.assertTrue(more['appended'])
+        self.assertEqual(self.get('quarters/2027-Q2.md'), '- [ ] Reach 2k stars on OpenPost\n- [ ] Run a half marathon\n')
+
+        self.assertTrue(self.call('add_quarter_goal', year=2027, quarter=5, goal='nope')['isError'])
+
+    def test_add_daily_entry_and_focus(self):
+        # Appends to existing daily note and tags #focus when requested.
+        added = self.call('add_daily_entry', date='2026-12-14', text='Ship release', focus=True)['structuredContent']
+        self.assertTrue(added['appended'])
+        self.assertEqual(added['entry'], '- [ ] Ship release #focus')
+        self.assertIn('- [ ] Ship release #focus\n', self.get('daily/2026-12-14.md'))
+
+        # Deduplicates ignoring checkbox state.
+        dup = self.call('add_daily_entry', date='2026-12-14', text='Groceries')['structuredContent']
+        self.assertTrue(dup['already_present'])
+
+        # Creates missing daily note as plain line when task=False.
+        note = self.call('add_daily_entry', date='2026-12-20', text='Dinner with Ana', task=False)['structuredContent']
+        self.assertTrue(note['created'])
+        self.assertEqual(self.get('daily/2026-12-20.md'), 'Dinner with Ana\n')
 
     def test_inbox_cannot_reach_outside_the_inbox(self):
         self.assertTrue(self.call('add_to_inbox', text='x', note='../notes/Ana')['isError'])
@@ -90,7 +131,7 @@ class VaultTest(unittest.TestCase):
 
     def test_editing_tools_are_marked_for_confirmation(self):
         tools = {t['name']: t for t in server.handle(self.vault, {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})['result']['tools']}
-        for name in ('append_to_note', 'replace_in_note', 'create_note'):
+        for name in ('add_quarter_goal', 'add_daily_entry', 'append_to_note', 'replace_in_note', 'create_note'):
             self.assertTrue(tools[name]['annotations']['destructiveHint'], name)
         self.assertFalse(tools['add_to_inbox']['annotations']['destructiveHint'])
         self.assertNotIn('delete', ' '.join(tools))
