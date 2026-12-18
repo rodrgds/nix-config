@@ -78,6 +78,7 @@ in
       apps.nix-tools.enable = lib.mkDefault true;
       apps.vscode.enable = lib.mkDefault true;
       apps.zed.enable = lib.mkDefault true;
+      apps.rscode.enable = lib.mkDefault true;
       apps.dbeaver.enable = lib.mkDefault true;
       apps.python.enable = lib.mkDefault true;
       apps.virtualization.enable = lib.mkDefault true;

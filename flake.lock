@@ -463,10 +463,31 @@
         "nixpkgs-darwin": "nixpkgs-darwin",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "omacosy": "omacosy",
+        "rscode": "rscode",
         "sops-nix": "sops-nix",
         "steam-config-nix": "steam-config-nix",
         "vicinae": "vicinae",
         "vicinae-extensions": "vicinae-extensions"
+      }
+    },
+    "rscode": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs-unstable"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797592913,
+        "narHash": "sha256-cfMU6+/fTcbT+ZIO7wdR9RTc/mzN8ZkbpzMuAo13Z9A=",
+        "owner": "rokartur",
+        "repo": "rscode",
+        "rev": "71531f05a7ed3776468aff6bdcd4ea92f18164d7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rokartur",
+        "repo": "rscode",
+        "type": "github"
       }
     },
     "sops-nix": {

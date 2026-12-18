@@ -73,6 +73,13 @@
     # Use Vicinae's own package set so its package and NixOS module stay aligned.
     vicinae.url = "github:vicinaehq/vicinae";
 
+    # RSCode's Linux build has no self-updater; its flake wraps the prebuilt
+    # release tarball, so `rebuild update` moves it to the latest release.
+    rscode = {
+      url = "github:rokartur/rscode";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+    };
+
     import-tree = {
       url = "github:vic/import-tree";
     };
