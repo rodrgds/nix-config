@@ -54,9 +54,8 @@ let
     "rgo-site"
     "paper-planner"
     "obsidian-minimal-settings"
-    "obsidian-hider"
-    "homepage"
-    "notebook-navigator"
+    "sectioned-sidebar"
+    "enchanted-animations"
   ];
   # Patterns are tested against folders too, so the parent folders must
   # match or the scan never descends into them.
