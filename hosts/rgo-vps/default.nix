@@ -114,8 +114,8 @@ in
     pullPolicy = "never";
     # Seed a clean image store from the exact release currently proven live.
     # Signed webhook releases replace the local latest tag after this bootstrap.
-    bootstrapDigest = "sha256:494375155131c0ddeb2b39b5bb5d678b0e65c7fbdb71512996e57e9b46b45eaa";
-    bootstrapRevision = "b1ac08bb6cb611eee1aca41216487e0161484e61";
+    bootstrapDigest = "sha256:8222198ca641721ef997063e07ea12bed585cdb1b073d71c857956581e7c9a07";
+    bootstrapRevision = "b2acff878ea0f3c126df3654f5997165434f07da";
     extraEnvironment = {
       # Caddy reaches the container through the verified Podman bridge gateway.
       # Behind Cloudflare's proxy, Caddy forwards the edge hop as well, so the
@@ -123,7 +123,7 @@ in
       OPENPOST_TRUSTED_PROXY_CIDRS = lib.concatStringsSep "," ([ "10.88.0.1/32" ] ++ cloudflareIps);
       OPENPOST_LINK_SHARED_HOST = "link.openpo.st";
       OPENPOST_LINK_CNAME = "links.openpo.st";
-      OPENPOST_ZERNIO_INSTANCE_PLATFORMS = "tiktok,instagram,facebook,threads,whatsapp,googlebusiness,pinterest";
+      OPENPOST_ZERNIO_INSTANCE_PLATFORMS = "tiktok,instagram,facebook,threads,whatsapp,googlebusiness,pinterest,telegram";
       # MCP file-picker uploads go to a DNS-only host so files over
       # Cloudflare's 100 MB request-body limit still reach the server.
       OPENPOST_UPLOAD_URL = "https://upload.openpo.st";
