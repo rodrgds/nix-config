@@ -794,6 +794,38 @@ let
     exec ${unpromptedDeploy} "$revision" "''${digests[@]}"
   '';
 
+  triggerHevyPartyDeploy = pkgs.writeShellScript "trigger-deploy-hevy-party" ''
+    set -euo pipefail
+    export PATH=${maintenancePath}:$PATH
+    revision="$(jq -er '.sha | select(type == "string")' "$1")"
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || exit 1
+    exec 9>/run/hevy-party-deploy.lock
+    flock --exclusive 9
+    cd /srv/hevy-party
+    test -f "releases/$revision/server.js"
+    previous="$(readlink current || true)"
+    promote() {
+      ln -sfn "$1" pending &&
+        mv -Tf pending current &&
+        systemctl restart hevy-party.service
+    }
+    if promote "releases/$revision"; then
+      for attempt in $(seq 1 20); do
+        if curl -fsS --max-time 2 http://127.0.0.1:3218/healthz | jq -e --arg sha "$revision" '.revision == $sha' >/dev/null; then
+          exit 0
+        fi
+        sleep 1
+      done
+    fi
+    if [ -n "$previous" ]; then
+      promote "$previous"
+    else
+      systemctl stop hevy-party.service
+      rm -f current
+    fi
+    exit 1
+  '';
+
   triggerPersonalWebsiteDeploy = pkgs.writeShellScript "trigger-deploy-personal-website" ''
     set -euo pipefail
     export PATH=${maintenancePath}:$PATH
@@ -865,6 +897,14 @@ let
             handler = "${triggerPersonalWebsiteDeploy}";
           }
         ]
+        ++ lib.optionals config.vps.hosting.sites.hevyParty.enable [
+          {
+            name = "hevy-party";
+            path = "/hooks/deploy-hevy-party";
+            secret_file = config.sops.secrets.hevy_party_deploy_webhook_secret.path;
+            handler = "${triggerHevyPartyDeploy}";
+          }
+        ]
         ++ lib.optionals config.vps.openpost.enable [
           {
             name = "openpost";
@@ -914,6 +954,9 @@ in
         (
           lib.optionals config.vps.hosting.sites.personal.enable [
             "personal_website_deploy_webhook_secret"
+          ]
+          ++ lib.optionals config.vps.hosting.sites.hevyParty.enable [
+            "hevy_party_deploy_webhook_secret"
           ]
           ++ lib.optionals config.vps.openpost.enable [
             "openpost_deploy_webhook_secret"

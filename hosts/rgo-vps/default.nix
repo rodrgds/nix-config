@@ -98,6 +98,7 @@ in
   vps.shlink.enable = false;
   apps.typst.enable = true;
   vps.hosting.sites = {
+    hevyParty.enable = true;
     personal = {
       enable = true;
       # Published notes from the 2ndbrain vault (modules/shared/vault-publish).
