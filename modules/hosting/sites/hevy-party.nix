@@ -45,6 +45,9 @@ in
       };
       serviceConfig = {
         DynamicUser = true;
+        StateDirectory = "hevy-party";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
         EnvironmentFile = config.sops.templates."hevy-party-env".path;
         WorkingDirectory = "/srv/hevy-party/current";
         ExecStart = "${pkgs.bun}/bin/bun server.js";
