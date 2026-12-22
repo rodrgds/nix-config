@@ -8,68 +8,47 @@
 }:
 let
   cfg = config.apps.agents;
-  toolchain = config.apps.javascript-toolchain;
 
-  globalSkillSources = import ./_skill-sources.nix;
-  skillAgents = [
-    "codex"
-    "claude-code"
-    "opencode"
-    "antigravity-cli"
-  ];
-
-  # The installer owns upstream content and its lockfile outside the checkout.
-  # Rebuilds only install declared skills that are missing and remove retired
-  # ones that are present, so an unchanged skill set needs no network. The
-  # background toolchain updater runs `skills update`. Sources run one at a
-  # time because every run rewrites the shared ~/.agents/.skill-lock.json.
-  retiredSkills = import ./_retired-skills.nix;
-  ensureSkillsSnippet = ''
-    skills_bin=${lib.escapeShellArg (toolchain.npm.binDir + "/skills")}
-    skills_root="$HOME/.agents/skills"
-    skills_missing() {
-      for skill_name in "$@"; do
-        [ -d "$skills_root/$skill_name" ] || return 0
-      done
-      return 1
-    }
-    skills_present() {
-      for skill_name in "$@"; do
-        if [ -e "$skills_root/$skill_name" ] || [ -L "$skills_root/$skill_name" ]; then
-          return 0
-        fi
-      done
-      return 1
-    }
-    ${lib.concatMapStringsSep "\n" (spec: ''
-      if skills_missing ${lib.escapeShellArgs spec.skills}; then
-        "$skills_bin" add ${lib.escapeShellArg spec.source} \
-          --global --yes --full-depth \
-          --agent ${lib.escapeShellArgs skillAgents} --skill ${lib.escapeShellArgs spec.skills}
-      fi
-    '') globalSkillSources}
-    if skills_present ${lib.escapeShellArgs retiredSkills}; then
-      "$skills_bin" remove --global --yes ${lib.escapeShellArgs retiredSkills} >/dev/null 2>&1 || true
-    fi
-  '';
+  pinnedSkills = import ./_skill-sources.nix { inherit (pkgs) fetchFromGitHub; };
 
   # Local skills stay editable in the repo, with one link per skill.
   skillsDir = "${constants.homeDir}/.config/home/modules/apps/agents/skills";
   localSkills = builtins.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./skills)
   );
+  retiredSkills = lib.subtractLists (builtins.attrNames pinnedSkills ++ localSkills) (
+    import ./_retired-skills.nix
+  );
+
+  # Codex and OpenCode read ~/.agents/skills directly.
+  linkedDirs = [
+    ".agents/skills"
+    ".claude/skills"
+  ]
+  ++ lib.optional config.apps.antigravity.enable ".gemini/config/skills";
+
   linkSkillsSnippet = ''
     agent_skill_source=${lib.escapeShellArg skillsDir}
-    agent_skill_target="$HOME/.agents/skills"
-    if [ -L "$agent_skill_target" ]; then
-      if [ "$(readlink "$agent_skill_target")" != "$agent_skill_source" ]; then
-        echo "agents: unexpected skills directory symlink: $agent_skill_target" >&2
+    if [ -L "$HOME/.agents/skills" ]; then
+      if [ "$(readlink "$HOME/.agents/skills")" != "$agent_skill_source" ]; then
+        echo "agents: unexpected skills directory symlink: $HOME/.agents/skills" >&2
         exit 1
       fi
-      rm "$agent_skill_target"
+      rm "$HOME/.agents/skills"
     fi
-    for agent_skill_dir in "$agent_skill_target" "$HOME/.claude/skills"; do
+    rm -f "$HOME/.agents/.skill-lock.json"
+    for agent_skill_dir in ${lib.escapeShellArgs linkedDirs}; do
+      agent_skill_dir="$HOME/$agent_skill_dir"
       mkdir -p "$agent_skill_dir"
+      for skill_name in ${lib.escapeShellArgs retiredSkills}; do
+        rm -rf "''${agent_skill_dir:?}/$skill_name"
+      done
+      # Replaces the copies the retired skills CLI installed.
+      ${lib.concatStringsSep "\n      " (
+        lib.mapAttrsToList (name: source: ''
+          rm -rf "''${agent_skill_dir:?}"/${lib.escapeShellArg name}
+          ln -s ${lib.escapeShellArg source} "$agent_skill_dir"/${lib.escapeShellArg name}'') pinnedSkills
+      )}
       for skill_name in ${lib.escapeShellArgs localSkills}; do
         if [ -e "$agent_skill_dir/$skill_name" ] && [ ! -L "$agent_skill_dir/$skill_name" ]; then
           echo "agents: local skill would overwrite an installed directory: $agent_skill_dir/$skill_name" >&2
@@ -77,7 +56,7 @@ let
         fi
         ln -sfn "$agent_skill_source/$skill_name" "$agent_skill_dir/$skill_name"
       done
-      # Drop dangling links from skills that were removed or renamed upstream.
+      # Drop dangling links from skills that were removed or renamed.
       for existing_skill in "$agent_skill_dir"/*; do
         if [ -L "$existing_skill" ] && [ ! -e "$existing_skill" ]; then
           rm -f "$existing_skill"
@@ -107,21 +86,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    apps.javascript-toolchain = {
-      enable = true;
-      npm.cliPackages.skills = {
-        package = "skills@latest";
-        postUpdate = [
-          ''
-            if [ -x ${lib.escapeShellArg toolchain.npm.binDir}/skills ]; then
-              ${linkSkillsSnippet}
-              ${ensureSkillsSnippet}
-              ${lib.escapeShellArg toolchain.npm.binDir}/skills update --global --yes
-            fi
-          ''
-        ];
-      };
-    };
+    apps.javascript-toolchain.npm.retiredPackages = [ "skills" ];
 
     home-manager.users.${username} =
       { lib, ... }:
@@ -157,27 +122,7 @@ in
             fi
           '';
 
-          home.activation.linkSkills =
-            lib.hm.dag.entryAfter
-              [
-                "writeBoundary"
-                "bootstrapJavascriptToolchain"
-              ]
-              ''
-                ${linkSkillsSnippet}
-                if [ -x ${lib.escapeShellArg toolchain.npm.binDir}/skills ]; then
-                  (
-                    # Activation does not inherit the interactive shell's PATH.
-                    export PATH="${
-                      lib.makeBinPath [
-                        toolchain.node.package
-                        pkgs.git
-                      ]
-                    }:$PATH"
-                    ${ensureSkillsSnippet}
-                  )
-                fi
-              '';
+          home.activation.linkSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] linkSkillsSnippet;
         }
       ];
   };

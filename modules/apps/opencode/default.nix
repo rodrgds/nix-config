@@ -11,7 +11,7 @@ let
   inherit (constants) isDarwin isLinux;
   toolchain = config.apps.javascript-toolchain;
   nineRouterCatalog = import ../../shared/9router.nix;
-  # The skills CLI owns upstream installs; local skills are linked here by Nix.
+  # Pinned and local skills, linked by modules/apps/agents.
   skillsDir = "${constants.homeDir}/.agents/skills";
   opencodeSkills =
     if builtins.pathExists ./skills then

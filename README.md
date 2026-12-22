@@ -34,7 +34,7 @@ tools/      rebuild-wizard (the `rebuild` command)
 
 ```bash
 rebuild             # this machine; skips activation when nothing changed
-rebuild update      # update flake inputs, rebuild, refresh CLIs, skills and Homebrew in the background
+rebuild update      # update flake inputs, rebuild, refresh CLIs and Homebrew in the background
 rebuild vps         # deploy-rs to rgo-vps, from either machine
 rebuild secrets     # edit secrets/secrets.yaml with sops (or `rebuild secrets <name>`)
 ```

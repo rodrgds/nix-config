@@ -19,7 +19,7 @@
 ## Tools and context
 
 - Use GitHub Issues for work that needs durable tracking, unless the project specifies another tracker. Small tasks can stay in the conversation. Keep issues current and close them when their acceptance criteria are met.
-- Keep upstream skills managed by their installer and unmodified. Put local conventions in project instructions or a local skill.
+- Never install skills from skills.sh or with the `skills` CLI (`npx skills`). Upstream skills are pinned to reviewed commits in `~/.config/home` and stay unmodified. Put local conventions in project instructions or a local skill.
 
 ## Personal notes and tasks
 

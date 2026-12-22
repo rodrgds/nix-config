@@ -1,8 +1,7 @@
 # Antigravity CLI (`agy`) updates itself in ~/.local/bin, so Nix only provides
 # the first install, the shared agent instructions, managed MCP servers and the
 # T3 Code provider.
-# Skills reach ~/.gemini/config/skills through the shared skills CLI
-# (`antigravity-cli` agent in modules/apps/agents).
+# Skills are linked into ~/.gemini/config/skills by modules/apps/agents.
 {
   config,
   lib,

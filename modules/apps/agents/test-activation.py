@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run skill activation without an interactive shell's Node.js PATH."""
+"""Run skill activation against a home left behind by the retired skills CLI."""
 
 import json
 from pathlib import Path
@@ -8,69 +8,47 @@ import tempfile
 
 
 repo = Path(__file__).resolve().parents[3]
+# Building the file also fetches every pinned skill it refers to.
 expression = f"""
 let
-  cfg = (builtins.getFlake {json.dumps('path:' + str(repo))}).darwinConfigurations.rgo-laptop.config;
-in {{
-  activation = cfg.home-manager.users.rgo.home.activation.linkSkills.data;
-  npmBinDir = cfg.apps.javascript-toolchain.npm.binDir;
-  sources = map (spec: spec.source) (import {json.dumps(str(repo) + '/modules/apps/agents/_skill-sources.nix')});
-  declared = builtins.concatMap (spec: spec.skills) (import {json.dumps(str(repo) + '/modules/apps/agents/_skill-sources.nix')});
-}}
+  flake = builtins.getFlake {json.dumps('path:' + str(repo))};
+  cfg = flake.darwinConfigurations.rgo-laptop;
+in cfg.pkgs.writeText "skill-activation.json" (builtins.toJSON {{
+  activation = cfg.config.home-manager.users.rgo.home.activation.linkSkills.data;
+  pinned = import {json.dumps(str(repo) + '/modules/apps/agents/_skill-sources.nix')} {{
+    inherit (cfg.pkgs) fetchFromGitHub;
+  }};
+}})
 """
-configuration = json.loads(subprocess.check_output(
-    ["nix", "eval", "--json", "--impure", "--expr", expression], text=True
-))
+built = subprocess.check_output(
+    ["nix", "build", "--no-link", "--print-out-paths", "--impure", "--expr", expression], text=True
+).strip()
+configuration = json.loads(Path(built).read_text())
+pinned = configuration["pinned"]
 
 with tempfile.TemporaryDirectory(prefix="agent-skills-activation-") as directory:
-    fixture = Path(directory)
-    cli = fixture / "bin" / "skills"
-    cli.parent.mkdir()
-    # Keep the CLI's real interpreter contract. Node itself must resolve from
-    # activation's runtime PATH, and installers must be able to spawn Git.
-    cli.write_text("""#!/usr/bin/env node
-const fs = require('node:fs');
-require('node:child_process').execFileSync('git', ['--version']);
-fs.appendFileSync(process.env.INVOCATIONS, JSON.stringify(process.argv.slice(2)) + '\\n');
-""")
-    cli.chmod(0o755)
-    activation = configuration["activation"].replace(
-        configuration["npmBinDir"], str(cli.parent)
-    )
-    script = fixture / "activate"
-    script.write_text("set -euo pipefail\n" + activation)
-    invocations = fixture / "invocations"
-    skills = fixture / ".agents" / "skills"
+    home = Path(directory)
+    script = home / "activate"
+    script.write_text("set -euo pipefail\n" + configuration["activation"])
+    skills = home / ".agents" / "skills"
 
-    def activate():
-        invocations.unlink(missing_ok=True)
+    # Directories from the CLI, a skill the user owns, and a dangling link.
+    for name in ("wizard", "tdd", "pr", "mine"):
+        (skills / name).mkdir(parents=True)
+        (skills / name / "SKILL.md").write_text("old\n")
+    (skills / "gone").symlink_to(home / "missing")
+    (home / ".agents" / ".skill-lock.json").write_text("{}")
+
+    for _ in range(2):
         subprocess.run(["/bin/bash", str(script)], check=True, env={
-            "HOME": str(fixture),
-            "PATH": "/usr/bin:/bin",
-            "INVOCATIONS": str(invocations),
+            "HOME": str(home), "PATH": "/usr/bin:/bin",
         })
-        if not invocations.exists():
-            return [], []
-        calls = [json.loads(line) for line in invocations.read_text().splitlines()]
-        return (
-            [call for call in calls if call and call[0] == "add"],
-            [call for call in calls if call and call[0] == "remove"],
-        )
+        for target in (skills, home / ".claude/skills", home / ".gemini/config/skills"):
+            for name, source in pinned.items():
+                assert (target / name).readlink() == Path(source), (target, name)
+        assert not (skills / "wizard").exists() and not (skills / "tdd").exists()
+        assert not (skills / "gone").is_symlink()
+        assert (skills / "mine" / "SKILL.md").read_text() == "old\n"
+        assert not (home / ".agents" / ".skill-lock.json").exists()
 
-    # A fresh home installs every declared source and removes nothing.
-    adds, removes = activate()
-    assert len(adds) == len(configuration["sources"]), adds
-    assert not removes, removes
-    assert skills.is_dir()
-
-    # With every declared skill installed, a rebuild makes no network calls.
-    # A leftover retired skill is removed without touching declared ones.
-    for name in configuration["declared"]:
-        (skills / name).mkdir(exist_ok=True)
-    (skills / "wizard").mkdir()
-    adds, removes = activate()
-    assert not adds, adds
-    assert len(removes) == 1 and "--global" in removes[0] and "--yes" in removes[0], removes
-    assert "wizard" in removes[0] and "code-review" not in removes[0], removes
-
-print("Skill activation installs only what is missing, with a minimal PATH")
+print("Skill activation links pinned skills, retires old ones and keeps private ones")

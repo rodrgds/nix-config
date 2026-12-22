@@ -1,8 +1,7 @@
-# Upstream skills intentionally dropped from the global set.
+# Skills dropped from the global set.
 #
-# `skills add` only installs; it never removes a skill that disappeared from a
-# source list. Activation removes these names so every machine converges on
-# the curated set instead of keeping years of stale directories.
+# The retired `skills` CLI left real directories behind. Activation removes
+# these names so every machine converges on the curated set.
 [
   "ask-matt"
   "chief-of-staff"
@@ -58,4 +57,25 @@
   "security-bounty-hunter"
   # Deleted upstream from jakubkrehel/skills.
   "technical-drawing"
+  # Unused, dropped 2026-12-22.
+  "blast-radius"
+  "break"
+  "bro"
+  "build-design"
+  "codebase-design"
+  "deslop"
+  "devenv"
+  "explain-interface"
+  "install-anti-slop"
+  "interface-review"
+  "principle-experience-first"
+  "prototype"
+  "research"
+  "state-machine"
+  "supabase-postgres-best-practices"
+  "tdd"
+  "thermo-nuclear-code-quality-review"
+  "variant"
+  "web-perf"
+  "weekly-review"
 ]
