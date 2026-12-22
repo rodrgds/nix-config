@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run skill activation against a home left behind by the retired skills CLI."""
+"""Run skill activation against a home left behind by the old skills CLI setup."""
 
 import json
 from pathlib import Path
@@ -51,4 +51,16 @@ with tempfile.TemporaryDirectory(prefix="agent-skills-activation-") as directory
         assert (skills / "mine" / "SKILL.md").read_text() == "old\n"
         assert not (home / ".agents" / ".skill-lock.json").exists()
 
-print("Skill activation links pinned skills, retires old ones and keeps private ones")
+    # Later CLI installs survive, even under a retired name. Dropped pins do not.
+    (skills / "tdd").mkdir()
+    (skills / "dropped").symlink_to(Path(pinned["pr"]))
+    (home / ".agents" / ".skill-lock.json").write_text("{}")
+    subprocess.run(["/bin/bash", str(script)], check=True, env={
+        "HOME": str(home), "PATH": "/usr/bin:/bin",
+    })
+    assert (skills / "tdd").is_dir()
+    assert not (skills / "dropped").is_symlink()
+    assert (skills / "pr").readlink() == Path(pinned["pr"])
+    assert (home / ".agents" / ".skill-lock.json").exists()
+
+print("Skill activation links pinned skills, retires old ones once and keeps private ones")

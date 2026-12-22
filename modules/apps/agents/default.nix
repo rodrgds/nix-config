@@ -36,14 +36,25 @@ let
       fi
       rm "$HOME/.agents/skills"
     fi
-    rm -f "$HOME/.agents/.skill-lock.json"
+    retired_marker="$HOME/.agents/.retired-skills-removed"
+    if [ ! -e "$retired_marker" ]; then
+      rm -f "$HOME/.agents/.skill-lock.json"
+    fi
     for agent_skill_dir in ${lib.escapeShellArgs linkedDirs}; do
       agent_skill_dir="$HOME/$agent_skill_dir"
       mkdir -p "$agent_skill_dir"
-      for skill_name in ${lib.escapeShellArgs retiredSkills}; do
-        rm -rf "''${agent_skill_dir:?}/$skill_name"
+      if [ ! -e "$retired_marker" ]; then
+        for skill_name in ${lib.escapeShellArgs retiredSkills}; do
+          rm -rf "''${agent_skill_dir:?}/$skill_name"
+        done
+      fi
+      # Unlink every pin first, so one dropped from the config goes away.
+      for existing_skill in "$agent_skill_dir"/*; do
+        case "$(readlink "$existing_skill" || true)" in
+          /nix/store/*-source/*) rm -f "$existing_skill" ;;
+        esac
       done
-      # Replaces the copies the retired skills CLI installed.
+      # A pin replaces a copy the skills CLI installed under the same name.
       ${lib.concatStringsSep "\n      " (
         lib.mapAttrsToList (name: source: ''
           rm -rf "''${agent_skill_dir:?}"/${lib.escapeShellArg name}
@@ -63,6 +74,7 @@ let
         fi
       done
     done
+    touch "$retired_marker"
   '';
 in
 {
@@ -86,7 +98,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    apps.javascript-toolchain.npm.retiredPackages = [ "skills" ];
+    # Only for trying skills by hand. It deliberately has no postUpdate hook, so
+    # nothing it installs updates by itself.
+    apps.javascript-toolchain.npm.cliPackages.skills.package = "skills@latest";
 
     home-manager.users.${username} =
       { lib, ... }:

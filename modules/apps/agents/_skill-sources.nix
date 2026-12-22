@@ -1,8 +1,8 @@
 # Upstream skills, pinned to reviewed commits of their official repositories.
 #
-# Skills run with agent permissions, so nothing here updates by itself and
-# nothing comes from skills.sh. To update one, read the upstream diff since
-# `rev`, then change `rev` and `hash` together.
+# Skills run with agent permissions, so nothing here updates by itself. To
+# update one, read the upstream diff since `rev`, then change `rev` and `hash`
+# together. The `skills` CLI is only for trying a skill before pinning it.
 { fetchFromGitHub }:
 let
   mattpocock = fetchFromGitHub {
@@ -29,6 +29,12 @@ let
     rev = "632f781b4a1f889050af7dbf70e83375135ba1ad";
     hash = "sha256-++FkCxzb9u3upAcR3PGt2Ial12xvjAn5JQ7yDwUA7ho=";
   };
+  emilkowalski = fetchFromGitHub {
+    owner = "emilkowalski";
+    repo = "skills";
+    rev = "82d613b20ae1ef6e8c1951232d8f8edabf784f95";
+    hash = "sha256-STIhhfZKmn0X4rbX7gdbmL3+RnMH6yo54pQ7qQFZutE=";
+  };
 in
 {
   code-review = "${mattpocock}/skills/engineering/code-review";
@@ -38,4 +44,27 @@ in
   impeccable = "${impeccable}/.agents/skills/impeccable";
   unslop = "${cursor}/pstack/skills/unslop";
   wrangler = "${cloudflare}/skills/wrangler";
+
+  animate = "${emilkowalski}/skills/animate";
+  animate-expo = "${emilkowalski}/skills/animate-expo";
+  animation-performance = "${emilkowalski}/skills/animation-performance";
+  animation-vocabulary = "${emilkowalski}/skills/animation-vocabulary";
+  apple-design = "${emilkowalski}/skills/apple-design";
+  ask-emil = "${emilkowalski}/skills/ask-emil";
+  break-ui = "${emilkowalski}/skills/break-ui";
+  choreograph = "${emilkowalski}/skills/choreograph";
+  emil-design-eng = "${emilkowalski}/skills/emil-design-eng";
+  find-animation-opportunities = "${emilkowalski}/skills/find-animation-opportunities";
+  fix-layout-shift = "${emilkowalski}/skills/fix-layout-shift";
+  gestures = "${emilkowalski}/skills/gestures";
+  improve-animations = "${emilkowalski}/skills/improve-animations";
+  interrupt-ui = "${emilkowalski}/skills/interrupt-ui";
+  learn-taste = "${emilkowalski}/skills/learn-taste";
+  mobile-native = "${emilkowalski}/skills/mobile-native";
+  pick-ui-library = "${emilkowalski}/skills/pick-ui-library";
+  prototype = "${emilkowalski}/skills/prototype";
+  remove-animations = "${emilkowalski}/skills/remove-animations";
+  review-animations = "${emilkowalski}/skills/review-animations";
+  ui-research = "${emilkowalski}/skills/ui-research";
+  write-swift = "${emilkowalski}/skills/write-swift";
 }

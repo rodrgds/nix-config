@@ -1,7 +1,8 @@
 # Skills dropped from the global set.
 #
-# The retired `skills` CLI left real directories behind. Activation removes
-# these names so every machine converges on the curated set.
+# The old auto-updating `skills` CLI setup left real directories behind.
+# Activation removes these names once per machine, so the CLI can install one of
+# them again later. Dropping a pin needs no entry here.
 [
   "ask-matt"
   "chief-of-staff"

@@ -19,7 +19,7 @@
 ## Tools and context
 
 - Use GitHub Issues for work that needs durable tracking, unless the project specifies another tracker. Small tasks can stay in the conversation. Keep issues current and close them when their acceptance criteria are met.
-- Never install skills from skills.sh or with the `skills` CLI (`npx skills`). Upstream skills are pinned to reviewed commits in `~/.config/home` and stay unmodified. Put local conventions in project instructions or a local skill.
+- Install skills from skills.sh sparingly, only when I ask, and only from authors I know. Read the skill and its scripts first, then run `skills add <owner>/<repo> --skill <name> --global --agent claude-code codex`. Pin the ones worth keeping in `~/.config/home`. Upstream skills stay unmodified. Put local conventions in project instructions or a local skill.
 
 ## Personal notes and tasks
 
