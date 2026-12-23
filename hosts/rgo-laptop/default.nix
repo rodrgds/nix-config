@@ -43,9 +43,9 @@
   };
 
   apps.virtualization.enable = false;
-  # iOS work uses Xcode and its simulators; Android lives on rgo-desktop.
+  # T3 Code uses the standalone Android emulator alongside Xcode's simulators.
   apps.android-studio.enable = false;
-  apps.android-sdk.enable = false;
+  apps.android-sdk.enable = true;
 
   # Dormant tools kept for intentional, temporary opt-in.
   apps.fish.enable = false;
