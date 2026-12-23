@@ -21,5 +21,10 @@ in
 
   config = lib.mkIf cfg.enable {
     fonts.packages = darwinSharedPackages ++ cfg.extraPackages;
+    homebrew.casks = [
+      "font-geist-serif"
+      "font-ibm-plex-serif"
+      "font-newsreader"
+    ];
   };
 }
