@@ -42,6 +42,8 @@ in
         PORT = toString port;
         PARTY_ORIGIN = "https://${origin}";
         PARTY_HEVY_REDIRECT_URI = "https://${origin}/api/hevy/callback";
+        # Only this Hevy account sees /admin.
+        PARTY_ADMINS = "rodrgds";
       };
       serviceConfig = {
         DynamicUser = true;
