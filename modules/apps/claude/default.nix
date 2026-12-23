@@ -70,8 +70,9 @@ in
         CLAUDE_CONFIG_DIR folders under home, each mapped to either a single
         Executor MCP address (registered as `executor`) or an attribute set of
         MCP server names to HTTP URLs. Each gets its managed MCP servers, the
-        managed settings, and the shared skills; the Executor account for each
-        server is chosen when signing in from that profile.
+        managed settings, the shared global instructions, and the shared skills;
+        the Executor account for each server is chosen when signing in from that
+        profile.
       '';
     };
   };
@@ -106,21 +107,30 @@ in
       };
     };
 
-    home-manager.users.${username} = { lib, ... }: {
-      home.activation.configureClaudeCode =
-        lib.hm.dag.entryAfter
-          [
-            "writeBoundary"
-            "linkSkills"
-          ]
-          ''
-            ${configure}/bin/configure-claude-code \
-              "$HOME" \
-              ${lib.escapeShellArg "${constants.homeDir}/.agents/skills"} \
-              ${managedConfig} \
-              ${managedSettings} \
-              ${profileArguments}
-          '';
-    };
+    home-manager.users.${username} =
+      { lib, ... }:
+      {
+        home.file = lib.mkMerge (
+          map (folder: {
+            "${folder}/CLAUDE.md".source = ../agents/AGENTS.md;
+            "${folder}/AGENTS.md".source = ../agents/AGENTS.md;
+          }) (builtins.attrNames cfg.profiles)
+        );
+
+        home.activation.configureClaudeCode =
+          lib.hm.dag.entryAfter
+            [
+              "writeBoundary"
+              "linkSkills"
+            ]
+            ''
+              ${configure}/bin/configure-claude-code \
+                "$HOME" \
+                ${lib.escapeShellArg "${constants.homeDir}/.agents/skills"} \
+                ${managedConfig} \
+                ${managedSettings} \
+                ${profileArguments}
+            '';
+      };
   };
 }

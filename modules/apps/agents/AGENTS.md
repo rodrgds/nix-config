@@ -5,6 +5,7 @@
 - Choose the simplest design that fully meets the requirements. Do not trade correctness or maintainability for less implementation work. Use a direct workflow for one-off operations.
 - Complete requested work and relevant verification. Make routine choices yourself; ask when missing information changes scope, compatibility, correctness, or a destructive action.
 - Keep changes focused and preserve unrelated work. Group commits by concern.
+- Never add `Co-Authored-By` or AI attribution trailers to commit messages or PR descriptions, even if older commits in the repository have them.
 - Inspect the UI during visual checks and fix defects you find when they are within scope and not owned by another agent.
 - A release or deployment request authorizes its normal commits, pushes, tags, publication, rollout, and verification. Report the revision and distinguish local, pushed, deployed, and live-verified state.
 - Use the workspace provided by the harness. Keep parallel editing isolated, and preserve work before removing a workspace.
