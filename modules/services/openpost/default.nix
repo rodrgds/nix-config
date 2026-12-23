@@ -234,6 +234,8 @@ let
     if isCloud then
       {
         OPENPOST_STORAGE_DRIVER = "s3";
+        # Hosted defaults to a waitlist. Remove this line to close sign-up again.
+        OPENPOST_HOSTED_WAITLIST_ENABLED = "false";
       }
     else
       {
