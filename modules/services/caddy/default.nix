@@ -10,9 +10,17 @@ let
   cfg = config.vps.caddy;
   cloudflareIps = import ../../shared/cloudflare-ips.nix;
 
+  # An OpenPost release restarts its container for a few seconds. Hold new
+  # requests until it listens again instead of answering 502. Caddy resends
+  # only requests it could not deliver, so nothing runs twice.
+  openpostBackend = "127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)}";
+  waitForRestart = ''
+    lb_try_duration 30s
+    lb_try_interval 250ms
+  '';
+
   # Only forward redirect and verification paths. A rollback to a version
   # without link support must never expose the app under a customer's host.
-  linkBackend = "127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)}";
   linkHeaders = ''
     header_up -Authorization
     header_up -Cookie
@@ -41,7 +49,8 @@ let
     handle_response @missing {
       @alias path /leetcode /kick /komoot /hevy /devto /nostr /linkedin /music /movies /paypal /github /x /mastodon /youtube /appointments /instagram /donate /twitch /threads /bluesky /form-clutch /openpost /turnos /enf /float /about
       route {
-        reverse_proxy @alias ${linkBackend} {
+        reverse_proxy @alias ${openpostBackend} {
+          ${waitForRestart}
           header_up Host url.rgo.pt
           ${linkHeaders}
           ${legacyQuery}
@@ -71,7 +80,8 @@ let
         path_regexp ^/([A-Za-z0-9][A-Za-z0-9_-]{0,99}|[.]well-known/openpost-link/[A-Za-z0-9-]+)$
       }
       handle @link {
-        reverse_proxy ${linkBackend} {
+        reverse_proxy ${openpostBackend} {
+          ${waitForRestart}
           ${linkHeaders}
           ${lib.optionalString legacy legacyQuery}
           ${lib.optionalString aliases legacyAliases}
@@ -187,7 +197,9 @@ let
     # OpenPost canonical app host
     "app.openpo.st" = {
       extraConfig = ''
-        reverse_proxy localhost:${toString (cfg.internalPorts.openpost or 8090)}
+        reverse_proxy ${openpostBackend} {
+          ${waitForRestart}
+        }
 
         header {
           Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
@@ -208,7 +220,9 @@ let
           path /mcp/media-upload
         }
         handle @upload {
-          reverse_proxy localhost:${toString (cfg.internalPorts.openpost or 8090)}
+          reverse_proxy ${openpostBackend} {
+            ${waitForRestart}
+          }
         }
         handle {
           respond 404
