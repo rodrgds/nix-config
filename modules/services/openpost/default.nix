@@ -458,6 +458,7 @@ in
       "d /var/backup/openpost 0700 root root -"
       "d /var/lib/openpost/country 0755 root root -"
       "f /var/lib/openpost/country/web.env 0644 root root -"
+      "d /var/lib/openpost/pages 0750 ${toString openpostHostUid} ${toString openpostHostGid} -"
     ]
     ++ lib.optionals (!isCloud) [
       "d /var/lib/openpost/data 0750 ${toString openpostHostUid} ${toString openpostHostGid} -"
@@ -490,6 +491,8 @@ in
         // lib.optionalAttrs isCloud {
           # Only the hash of the private signup link belongs in the Nix store.
           OPENPOST_HOSTED_SIGNUP_LINK_SHA256 = "8045815b0b1bb35d5a10328cbb1871826b31d852fdc6fddb255568f109a89976";
+          # Pages opened before a release keep loading their own code after it.
+          OPENPOST_RECENT_PAGES_PATH = "/var/lib/openpost-pages";
         };
       environmentFiles =
         openpostApplicationEnvironmentFiles ++ lib.optional isCloud "/var/lib/openpost/country/web.env";
@@ -498,6 +501,7 @@ in
         if isCloud then
           [
             "/var/lib/openpost/country:/opt/openpost-country:ro"
+            "/var/lib/openpost/pages:/var/lib/openpost-pages"
           ]
         else
           [
