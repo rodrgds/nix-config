@@ -14,6 +14,10 @@ let
   openpostHostPort = 8090;
   # Container port (internal) - OpenPost listens on 8080 inside container
   openpostContainerPort = 8080;
+  # Caddy reaches the container at this fixed address, outside the range Podman
+  # hands out. Podman keeps its own listener on the host port, which accepts
+  # requests during a restart and never answers them.
+  openpostContainerAddress = "10.88.200.10";
   # Map the image user into a non-login host range so the interactive UID 1000
   # cannot read runtime secrets or application data from the host.
   openpostContainerUid = runtimeContract.containerUid;
@@ -517,6 +521,7 @@ in
       extraOptions =
         openpostApplicationOptions
         ++ [
+          "--ip=${openpostContainerAddress}"
           "--health-cmd=sh -ec 'attempt=0; until wget --spider http://localhost:${toString openpostContainerPort}/api/v1/health; do attempt=$((attempt + 1)); [ \"$attempt\" -ge 60 ] && exit 1; sleep 1; done'"
           "--health-interval=30s"
           "--health-timeout=75s"
@@ -1150,6 +1155,9 @@ in
       };
     };
 
-    vps.caddy.internalPorts.openpost = openpostHostPort;
+    vps.caddy = {
+      internalPorts.openpost = openpostHostPort;
+      openpostBackend = "${openpostContainerAddress}:${toString openpostContainerPort}";
+    };
   };
 }

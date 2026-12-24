@@ -13,7 +13,7 @@ let
   # An OpenPost release restarts its container for a few seconds. Hold new
   # requests until it listens again instead of answering 502. Caddy resends
   # only requests it could not deliver, so nothing runs twice.
-  openpostBackend = "127.0.0.1:${toString (cfg.internalPorts.openpost or 8090)}";
+  inherit (cfg) openpostBackend;
   waitForRestart = ''
     lb_try_duration 30s
     lb_try_interval 250ms
@@ -380,6 +380,12 @@ in
       type = lib.types.attrsOf lib.types.int;
       default = { };
       description = "Map of service names to internal ports";
+    };
+
+    openpostBackend = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1:8090";
+      description = "Address where Caddy reaches the OpenPost web container.";
     };
 
     cloudflareOnlyHosts = lib.mkOption {
