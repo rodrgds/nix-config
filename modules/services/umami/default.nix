@@ -82,7 +82,13 @@ in
 
     # Umami application
     virtualisation.oci-containers.containers.umami = {
-      image = "ghcr.io/umami-software/umami:postgresql-latest";
+      # Migrations run before the server answers. Early health timers must not
+      # make a valid rebuild roll back onto a database it already migrated.
+      podman.sdnotify = "healthy";
+      # Pinned: a "latest" tag stays at whatever was pulled first, which left a
+      # year-old release with known SQL injections running. Releases migrate the
+      # database at startup, so back it up and test a copy before moving this.
+      image = "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0";
 
       environmentFiles = [
         config.sops.templates.umami-env.path
