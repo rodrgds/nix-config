@@ -133,6 +133,7 @@ in
       "montra_discord_search_webhook_url"
       "montra_discord_signup_webhook_url"
       "montra_openrouter_api_key"
+      "montra_openai_api_key"
       "montra_meili_master_key"
       "montra_r2_access_key_id"
       "montra_r2_secret_access_key"
@@ -259,6 +260,14 @@ in
           "podman-montra-worker.service"
           "podman-montra-integration-worker.service"
         ];
+      };
+      # Only the catalog worker reads photos and writes titles of new products.
+      "montra-catalog-worker-env" = {
+        content = ''
+          OPENAI_API_KEY=${config.sops.placeholder.montra_openai_api_key}
+        '';
+        mode = "0400";
+        restartUnits = [ "podman-montra-worker.service" ];
       };
       "montra-meili-env" = {
         content = ''
@@ -498,7 +507,10 @@ in
           "run"
           "admin:worker"
         ];
-        environmentFiles = [ config.sops.templates.montra-env.path ];
+        environmentFiles = [
+          config.sops.templates.montra-env.path
+          config.sops.templates.montra-catalog-worker-env.path
+        ];
         volumes = [
           "/run/montra-catalog-maintenance.lock:/run/montra-catalog-maintenance.lock"
           "/var/lib/montra/backup-status:/var/lib/montra/backup-status:ro"
