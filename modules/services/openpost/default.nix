@@ -172,6 +172,12 @@ let
     #   value = config.sops.placeholder.openpost_mastodon_servers;
     # }
     {
+      name = "openai-api-key";
+      env = "OPENAI_API_KEY_FILE";
+      target = "/run/secrets/openpost_openai_api_key";
+      value = config.sops.placeholder.openpost_openai_api_key;
+    }
+    {
       name = "openrouter-api-key";
       env = "OPENROUTER_API_KEY_FILE";
       target = "/run/secrets/openpost_openrouter_api_key";
@@ -425,6 +431,7 @@ in
         "openpost_linkedin_client_secret"
         "openpost_threads_client_id"
         "openpost_threads_client_secret"
+        "openpost_openai_api_key"
         "openpost_openrouter_api_key"
         "openpost_fal_api_key"
       ]
@@ -651,6 +658,8 @@ in
             OPENPOST_EMAIL_VERIFICATION_REQUIRED=true
             OPENPOST_EMAIL_PROVIDER=resend
             OPENPOST_EMAIL_FROM=hello@openpo.st
+            OPENPOST_DIRECT_OPENAI=true
+            # Keep the older image and routing settings for rollback and in-flight receipts.
             OPENPOST_IMAGE_CAPTION_PROVIDER=azure/eu
             OPENPOST_IMAGE_CAPTION_REQUIRE_ZDR=true
             OPENPOST_PADDLE_API_KEY=${config.sops.placeholder.openpost_paddle_api_key}
